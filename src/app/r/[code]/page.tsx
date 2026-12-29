@@ -1,9 +1,14 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
+import { after } from "next/server";
 import { BankLinks } from "@/components/BankLinks";
 import { CancelButton } from "@/components/CancelButton";
 import { Countdown } from "@/components/Countdown";
+import { FollowButton } from "@/components/AccountForms";
 import { SafetyNotice } from "@/components/SafetyNotice";
+import { currentUser } from "@/lib/auth";
+import { cleanUp } from "@/lib/cleanup";
 import { COMPONENT_LABELS } from "@/lib/compatibility";
 import { getDb } from "@/lib/db";
 import { formatIndia } from "@/lib/format";
@@ -23,6 +28,9 @@ const STATUS = {
   EXPIRED: "Expired. The units are back in stock.",
 };
 
+const ENDED = { CANCELLED: "Cancelled", RELEASED: "Released", EXPIRED: "Expired" };
+const STEP = { PENDING: 0, CONFIRMED: 1, COMPLETED: 2, CANCELLED: 0, RELEASED: 0, EXPIRED: 0 };
+
 export default async function ReservationPage({ params }: { params: Promise<{ code: string }> }) {
   const parsed = cancelSchema.safeParse(await params);
   if (!parsed.success) notFound();
@@ -31,11 +39,13 @@ export default async function ReservationPage({ params }: { params: Promise<{ co
   const r = await getDb().reservation.findUnique({
     where: { referenceCode: parsed.data.code },
     select: {
-      status: true, expiresAt: true, units: true, referenceCode: true, request: { select: { urgency: true } },
+      status: true, expiresAt: true, units: true, referenceCode: true, request: { select: { urgency: true, userId: true } },
       stock: { select: { bloodGroup: true, component: true, bloodBank: true } },
     },
   });
   if (!r) notFound();
+  after(cleanUp);
+  const user = await currentUser();
   const status = effectiveStatus(r);
   const bank = r.stock.bloodBank;
   const tel = firstPhone(bank.phone);
@@ -47,6 +57,11 @@ export default async function ReservationPage({ params }: { params: Promise<{ co
         <p>Reference code</p>
         <p className="code">{r.referenceCode}</p>
         <p role="status"><strong>{STATUS[status]}</strong></p>
+        <ol className="steps">
+          {["Reserved", "Confirmed", status === "PENDING" || status === "CONFIRMED" || status === "COMPLETED" ? "Completed" : ENDED[status]].map((label, i) => (
+            <li key={label} className={i <= STEP[status] ? "done" : ""}>{label}</li>
+          ))}
+        </ol>
         {status === "PENDING" && <p>Held until <strong>{formatIndia(r.expiresAt)}</strong><br /><Countdown until={r.expiresAt.toISOString()} /></p>}
       </section>
       <SafetyNotice emergency={active && r.request.urgency === "EMERGENCY"} />
@@ -60,6 +75,10 @@ export default async function ReservationPage({ params }: { params: Promise<{ co
         <BankLinks bank={{ ...bank, approximate: bank.locationSource !== "DIRECTORY" }}
           share={`Blood reservation ${r.referenceCode}: ${r.units} unit(s) of ${r.stock.bloodGroup} ${COMPONENT_LABELS[r.stock.component].toLowerCase()} at ${bank.name}, phone ${bank.phone}. Call to confirm.`} sharePage />
       </section>
+      {active && (r.request.userId === null
+        ? user ? <FollowButton code={r.referenceCode} email={user.email} />
+          : <p className="info"><Link href={`/account/sign-in?next=/r/${r.referenceCode}`}>Sign in</Link> to get email updates about this reservation.</p>
+        : r.request.userId === user?.id && <p className="info">We email updates to <strong>{user.email}</strong>.</p>)}
       {active && <CancelButton code={r.referenceCode} />}
       <p className="muted">Save this page or write down the code. Anyone with the code can cancel this reservation.</p>
     </>

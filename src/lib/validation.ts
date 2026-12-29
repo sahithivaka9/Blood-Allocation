@@ -44,6 +44,9 @@ export const placeSchema = z.object({
 
 export const cancelSchema = z.object({ code: z.string().regex(/^[2-9A-Z]{5}-[2-9A-Z]{5}$/) });
 
+export const emailSchema = z.object({ email: z.string().trim().max(200).pipe(z.email()).transform((e) => e.toLowerCase()) });
+export const codeSchema = emailSchema.extend({ code: z.string().transform((c) => c.replace(/\s/g, "")).pipe(z.string().regex(/^\d{6}$/)) });
+
 export const loginSchema = z.object({ email: z.email().max(200).toLowerCase(), password: z.string().min(1).max(72) });
 export const staffActionSchema = z.object({
   id: z.coerce.number().pipe(id), action: z.enum(["confirm", "complete", "release"]),

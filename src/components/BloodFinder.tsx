@@ -26,7 +26,7 @@ const plural = (n: number) => `${n} unit${n === 1 ? "" : "s"}`;
 
 type Search = { result: SearchResult; from: Place; bloodGroup: BloodGroup; component: ComponentType; units: number };
 
-export function BloodFinder({ maxUnits, lockHours }: { maxUnits: number; lockHours: { EMERGENCY: number; NORMAL: number } }) {
+export function BloodFinder({ userEmail, maxUnits, lockHours }: { userEmail: string | null; maxUnits: number; lockHours: { EMERGENCY: number; NORMAL: number } }) {
   const router = useRouter();
   const [urgency, setUrgency] = useState<"EMERGENCY" | "NORMAL">("EMERGENCY");
   const [patientName, setPatientName] = useState("");
@@ -197,7 +197,9 @@ export function BloodFinder({ maxUnits, lockHours }: { maxUnits: number; lockHou
           <p className="error" role="status">No blood bank in this data has {plural(search.units)} in stock. Call your hospital or nearest blood bank, or try fewer units.</p>
         ) : (
           <>
-            <ResultsMap from={search.from} exact={exact} compatible={compatible} />
+            <div className="results">
+            <div className="results-map"><ResultsMap from={search.from} exact={exact} compatible={compatible} /></div>
+            <div>
             <h2>Exact match: {search.bloodGroup}</h2>
             {exact.length ? <ul className="cards">{exact.map((b) => card(b, true))}</ul>
               : <p>No {search.bloodGroup} stock {radiusKm === null ? "was found" : `within ${radiusKm} km`}.</p>}
@@ -213,6 +215,8 @@ export function BloodFinder({ maxUnits, lockHours }: { maxUnits: number; lockHou
               </>
             )}
             {radiusKm !== null && <button type="button" className="secondary wide" disabled={busy} onClick={widen}>Search a wider area</button>}
+            </div>
+            </div>
           </>
         )}
         <dialog ref={dialog} onClose={() => setChosen(null)} aria-labelledby="confirm-title">
@@ -222,6 +226,7 @@ export function BloodFinder({ maxUnits, lockHours }: { maxUnits: number; lockHou
               <p><strong>{chosen.bank.name}</strong>, {chosen.bank.distanceKm.toFixed(1)} km away</p>
               {chosen.option.bloodGroup !== search.bloodGroup && <p className="tag amber">Different from the patient&apos;s group ({search.bloodGroup}). The blood bank must approve it.</p>}
               <p>Units are held for {lockHours[urgency]} hours. The patient&apos;s name and phone number are shared only with this blood bank.</p>
+              <p>{userEmail ? <>We&apos;ll email updates to <strong>{userEmail}</strong>.</> : "You can sign in after reserving to get email updates."}</p>
               <p><strong>This is a demo with sample stock.</strong> You must still call the blood bank.</p>
               <button type="button" className="primary wide" disabled={busy} onClick={reserve}>{busy ? "Reserving…" : "Reserve now"}</button>
               <button type="button" className="secondary wide" disabled={busy} onClick={() => setChosen(null)}>Go back</button>
@@ -234,9 +239,15 @@ export function BloodFinder({ maxUnits, lockHours }: { maxUnits: number; lockHou
 
   return (
     <>
-      <h1>Find and reserve blood near you</h1>
-      <p className="notice"><strong>Demo website:</strong> stock is sample data. In an emergency, contact your hospital first. <a href="tel:112">Call 112</a></p>
+      <section className="hero">
+        <h1>Find and reserve blood near you</h1>
+        <p>Search blood banks across India, hold the units, then call to confirm.</p>
+        <a className="button hero-call" href="tel:112">Emergency? Call 112</a>
+      </section>
+      <p className="notice"><strong>Demo website:</strong> stock is sample data. In an emergency, contact your hospital first.</p>
       <form onSubmit={submit}>
+        <section className="panel" aria-labelledby="need-title">
+        <h2 id="need-title">What do you need?</h2>
         <fieldset className="urgency">
           <legend>How urgent is it?</legend>
           {(["EMERGENCY", "NORMAL"] as const).map((u) => (
@@ -262,14 +273,18 @@ export function BloodFinder({ maxUnits, lockHours }: { maxUnits: number; lockHou
             <input type="number" inputMode="numeric" min={1} max={maxUnits} step={1} required value={units} onChange={(e) => setUnits(e.target.value)} />
           </label>
         </div>
+        </section>
+        <section className="panel" aria-labelledby="who-title">
+        <h2 id="who-title">Who is it for?</h2>
         <label>Patient name
           <input required minLength={2} maxLength={80} autoComplete="off" value={patientName} onChange={(e) => setPatientName(e.target.value)} />
         </label>
         <label>Contact mobile number
           <input type="tel" required maxLength={20} autoComplete="tel" placeholder="10-digit number" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} />
         </label>
-        <fieldset>
-          <legend>Where is the blood needed?</legend>
+        </section>
+        <section className="panel" aria-labelledby="where-title">
+          <h2 id="where-title">Where is the blood needed?</h2>
           <button type="button" className="secondary wide" onClick={findMe}>{locating ? "Finding you… (tap to try again)" : "Use my location"}</button>
           {locating && <p className="info" role="status">If your browser asks to use your location, choose <strong>Allow</strong>. You can also type a city below.</p>}
           {place && <p className="info" role="status">Searching near: <strong>{place.label}</strong></p>}
@@ -285,9 +300,9 @@ export function BloodFinder({ maxUnits, lockHours }: { maxUnits: number; lockHou
               {choices.map((c) => <button key={c.label + c.latitude} type="button" className="secondary wide" onClick={() => choose(c)}>{c.label}</button>)}
             </div>
           )}
-        </fieldset>
+        </section>
         {error && <p className="error" role="alert">{error}</p>}
-        <button type="submit" className={`primary wide big ${emergency ? "" : "calm"}`} disabled={busy}>
+        <button type="submit" className={`primary wide big ${emergency ? "urgent" : ""}`} disabled={busy}>
           {busy ? "Searching…" : emergency ? "Find blood now" : "Find blood"}
         </button>
         <p className="muted">Patient details are never shown publicly. They are sent only when you reserve, and only that blood bank can see them.</p>

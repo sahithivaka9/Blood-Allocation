@@ -53,10 +53,12 @@ describe("request validation", () => {
 describe("staff session", () => {
   beforeAll(() => { process.env.SESSION_SECRET = "x".repeat(40); });
   it("rejects changed and expired cookies", () => {
-    const token = createToken(7);
-    expect(readToken(token)).toBe(7);
-    expect(readToken(token.replace(/^7/, "8"))).toBeNull();
-    expect(readToken(token, Date.now() + 9 * 3_600_000)).toBeNull();
-    expect(readToken(undefined)).toBeNull();
+    const token = createToken("staff", 7);
+    expect(readToken("staff", token)).toBe(7);
+    expect(readToken("user", token)).toBeNull();
+    expect(readToken("staff", createToken("user", 7))).toBeNull();
+    expect(readToken("staff", token.replace(/^7/, "8"))).toBeNull();
+    expect(readToken("staff", token, Date.now() + 9 * 3_600_000)).toBeNull();
+    expect(readToken("staff", undefined)).toBeNull();
   });
 });

@@ -3,40 +3,54 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb } from "./db";
 
-const COOKIE = "staff_session";
-const MAX_AGE_SECONDS = 8 * 3600;
+/** Staff and public sessions are signed differently, so one can never be used as the other. */
+const SESSIONS = {
+  staff: { cookie: "staff_session", seconds: 8 * 3600 },
+  user: { cookie: "user_session", seconds: 30 * 86_400 },
+} as const;
+type Kind = keyof typeof SESSIONS;
 
-function sign(payload: string): string {
+export function sign(payload: string): string {
   const secret = process.env.SESSION_SECRET;
   if (!secret || secret.length < 32) throw new Error('SESSION_SECRET is missing or too short. Run "npm run setup:env".');
   return createHmac("sha256", secret).update(payload).digest("base64url");
 }
 
-export function createToken(staffId: number, now = Date.now()): string {
-  const payload = `${staffId}.${now + MAX_AGE_SECONDS * 1000}`;
-  return `${payload}.${sign(payload)}`;
+export function createToken(kind: Kind, id: number, now = Date.now()): string {
+  const payload = `${id}.${now + SESSIONS[kind].seconds * 1000}`;
+  return `${payload}.${sign(`${kind}:${payload}`)}`;
 }
 
-export function readToken(token: string | undefined, now = Date.now()): number | null {
+export function readToken(kind: Kind, token: string | undefined, now = Date.now()): number | null {
   const match = /^(\d{1,9})\.(\d{1,15})\.([\w-]{43})$/.exec(token ?? "");
   if (!match) return null;
-  const expected = Buffer.from(sign(`${match[1]}.${match[2]}`));
+  const expected = Buffer.from(sign(`${kind}:${match[1]}.${match[2]}`));
   return timingSafeEqual(expected, Buffer.from(match[3])) && Number(match[2]) > now ? Number(match[1]) : null;
 }
 
-export async function startSession(staffId: number) {
-  (await cookies()).set(COOKIE, createToken(staffId), {
-    httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: MAX_AGE_SECONDS,
+export async function startSession(kind: Kind, id: number) {
+  (await cookies()).set(SESSIONS[kind].cookie, createToken(kind, id), {
+    httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: SESSIONS[kind].seconds,
   });
 }
 
-export async function endSession() {
-  (await cookies()).delete(COOKIE);
+export async function endSession(kind: Kind) {
+  (await cookies()).delete(SESSIONS[kind].cookie);
+}
+
+/** The signed-in person, or null. Signing in is optional for the public. */
+export async function currentUser() {
+  const id = readToken("user", (await cookies()).get(SESSIONS.user.cookie)?.value);
+  return id ? getDb().user.findUnique({ where: { id }, select: { id: true, email: true } }) : null;
+}
+
+export async function requireUser() {
+  return (await currentUser()) ?? redirect("/account/sign-in");
 }
 
 /** Every staff page and action calls this. The blood bank always comes from here, never from the browser. */
 export async function requireStaff() {
-  const id = readToken((await cookies()).get(COOKIE)?.value);
+  const id = readToken("staff", (await cookies()).get(SESSIONS.staff.cookie)?.value);
   const staff = id && (await getDb().staffUser.findUnique({
     where: { id }, select: { id: true, email: true, bloodBankId: true, bloodBank: { select: { name: true, city: true } } },
   }));

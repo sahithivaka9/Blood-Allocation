@@ -22,6 +22,7 @@
     "build:hosted": "prisma migrate deploy && tsx scripts/import.ts && next build"
   },
   "dependencies": {
+    "@fontsource-variable/figtree": "^6.0.0",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "bcryptjs": "^3.0.3",
@@ -29,6 +30,7 @@
     "dotenv": "^18.0.10",
     "leaflet": "^1.9.4",
     "next": "^16.5.3",
+    "nodemailer": "^11.4.1",
     "prisma": "^7.10.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -38,6 +40,7 @@
   "devDependencies": {
     "@types/leaflet": "^1.9.23",
     "@types/node": "^22.20.8",
+    "@types/nodemailer": "^8.0.2",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "typescript": "5.9",

@@ -34,7 +34,7 @@ export default function ResultsMap({ from, exact, compatible }: { from: Point; e
         L.circleMarker(at, { radius: 10, color: "#fff", weight: 2, fillColor: colour, fillOpacity: 0.95 }).bindPopup(popup).addTo(map!);
       };
       compatible.forEach((b) => add(b, "#b45309", "Compatible group"));
-      exact.forEach((b) => add(b, "#b91c1c", "Exact match"));
+      exact.forEach((b) => add(b, "#0f766e", "Exact match"));
       L.circleMarker(here, { radius: 8, color: "#fff", weight: 3, fillColor: "#1d4ed8", fillOpacity: 1 }).bindPopup("Your search location").addTo(map);
       map.fitBounds(L.latLngBounds(points).pad(0.15), { maxZoom: 14 });
     });

@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { after } from "next/server";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { Countdown } from "@/components/Countdown";
 import { RequestActions } from "@/components/StaffForms";
 import { StaffNav } from "@/components/StaffNav";
 import { requireStaff } from "@/lib/auth";
+import { cleanUp } from "@/lib/cleanup";
 import { COMPONENT_LABELS } from "@/lib/compatibility";
 import { getDb } from "@/lib/db";
 import { formatIndia } from "@/lib/format";
@@ -13,6 +15,7 @@ export const metadata: Metadata = { title: "Requests", robots: { index: false } 
 
 export default async function StaffPage() {
   const staff = await requireStaff();
+  after(cleanUp);
   const requests = await activeRequests(getDb(), staff.bloodBankId);
   return (
     <>

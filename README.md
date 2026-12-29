@@ -42,7 +42,9 @@ npm run build
 npm start
 ```
 
-Open <http://localhost:3000>. Press `Ctrl+C` to stop. While changing the code, use `npm run dev` instead.
+Open <http://localhost:3000>. Emails sent by the site on this computer appear in a test inbox at <http://localhost:8025>. They are not really delivered.
+
+Press `Ctrl+C` to stop. While changing the code, use `npm run dev` instead.
 
 ### 5. Create a blood bank login
 ```powershell
@@ -56,6 +58,39 @@ Run `create` again with the same email to get a new password.
 ### Next time
 Open Docker Desktop, then run `npm run db:start` and `npm start`.
 
+### After downloading a newer version
+```powershell
+npm install
+npm run setup:env
+npm run db:start
+npm run db:migrate
+npm run build
+npm start
+```
+`setup:env` keeps your existing settings and adds any new ones.
+
+## Accounts and email updates
+- **Public:** sign in with a 6-digit code sent by email. There are no passwords. Signing in is optional, so nobody is blocked in an emergency.
+- **Updates:** signed-in people get an email when a request is reserved, confirmed, completed, released, cancelled or expired. Someone who reserved without signing in can sign in later from the reservation page.
+- **Expired requests:** units return to stock on time. The email about it goes out the next time anyone uses the site, so it can be late on a quiet site.
+- **Staff:** separate email and password logins, made with `npm run staff create`.
+
+### Send real email
+You need an SMTP account. For a small demo, Gmail works: turn on 2-Step Verification, then create an [app password](https://support.google.com/accounts/answer/185833). Set these in `.env`, or in Vercel for the online site:
+
+| Setting | Gmail example |
+|---|---|
+| `SMTP_HOST` | `smtp.gmail.com` |
+| `SMTP_PORT` | `465` |
+| `SMTP_USER` | your Gmail address |
+| `SMTP_PASSWORD` | the app password, not your normal password |
+| `EMAIL_FROM` | `Blood Finder <your Gmail address>` |
+| `APP_URL` | the site's address, such as `https://your-site.vercel.app` |
+
+Without `SMTP_HOST`, sign-in and updates are off, but reserving still works.
+
+Text messages are not included. In India they need a paid SMS provider and DLT sender registration.
+
 ## Put it online (Vercel and Neon)
 Both have free plans. Vercel's free plan is for personal, non-commercial use only.
 
@@ -67,8 +102,9 @@ Both have free plans. Vercel's free plan is for personal, non-commercial use onl
 3. Press **Deploy**. This first try fails because there is no database yet. That is expected.
 4. In the project, open **Storage**, create a **Neon** Postgres database and connect it to the project. Choose the **Singapore** region if offered. If you choose another, change `regions` in `vercel.json` to the [Vercel region](https://vercel.com/docs/regions) nearest to it.
 5. In **Settings > Environment Variables**, check that `DATABASE_URL` and `DATABASE_URL_UNPOOLED` are there. If the second is missing, add it with Neon's direct (unpooled) connection string.
-6. Open **Deployments** and redeploy the latest one. It creates the tables, imports the data and builds the site.
-7. Open the `https://` address Vercel gives you. "Use my location" works there on phones.
+6. For sign-in and email updates, also add the email settings from "Send real email" above.
+7. Open **Deployments** and redeploy the latest one. It creates the tables, imports the data and builds the site.
+8. Open the `https://` address Vercel gives you. "Use my location" works there on phones.
 
 To create staff logins for the online site, make a file named `.env.hosted` in the project folder with one line, using the value from Vercel:
 ```
@@ -96,6 +132,7 @@ The database must be running. Tests use a separate database (`bloodbank_test`), 
 - distance sorting and widening the search
 - lock expiry, cancelling, confirming and completing
 - two people requesting the last units at the same moment
+- sign-in codes (single use, expiry, guessing limits) and email updates
 - request limits, staff history and erasing old patient details
 - staff access, import cleaning, phone numbers and validation
 

@@ -1,8 +1,10 @@
 "use server";
 import { compare, hashSync } from "bcryptjs";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { endSession, requireStaff, startSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
+import { notify } from "@/lib/notifications";
 import { allow, clientIp } from "@/lib/rate-limit";
 import { ReservationError, setStock, staffAction } from "@/lib/reservations";
 import { loginSchema, staffActionSchema, stockSchema } from "@/lib/validation";
@@ -21,12 +23,12 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   // Same work for unknown emails, so timing does not reveal who has an account.
   const matches = await compare(password, staff?.passwordHash ?? (dummyHash ??= hashSync("unused", 12)));
   if (!staff || !matches) return { error: "Wrong email or password." };
-  await startSession(staff.id);
+  await startSession("staff", staff.id);
   redirect("/staff");
 }
 
 export async function logout() {
-  await endSession();
+  await endSession("staff");
   redirect("/staff/login");
 }
 
@@ -45,7 +47,10 @@ export async function updateRequest(_: FormState, form: FormData): Promise<FormS
   const staff = await requireStaff();
   const parsed = staffActionSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: "That action is not valid." };
-  return attempt(() => staffAction(getDb(), staff, parsed.data.id, parsed.data.action), "Saved");
+  return attempt(async () => {
+    const id = await staffAction(getDb(), staff, parsed.data.id, parsed.data.action);
+    after(() => notify(getDb(), id));
+  }, "Saved");
 }
 
 export async function updateStock(_: FormState, form: FormData): Promise<FormState> {

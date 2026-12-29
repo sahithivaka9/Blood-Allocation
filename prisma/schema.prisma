@@ -74,6 +74,22 @@ model Stock {
   @@index([component, bloodGroup])
 }
 
+/// People who reserve blood. They sign in with a code sent by email, so there are no passwords.
+model User {
+  id        Int       @id @default(autoincrement())
+  email     String    @unique
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  requests  Request[]
+}
+
+/// The latest unused sign-in code for an email. Only a keyed hash is stored.
+model LoginCode {
+  email     String   @id
+  codeHash  String
+  attempts  Int      @default(0)
+  expiresAt DateTime @db.Timestamptz(3)
+}
+
 /// Patient details. Only the chosen blood bank's staff may see these.
 model Request {
   id            Int          @id @default(autoincrement())
@@ -85,9 +101,12 @@ model Request {
   urgency       Urgency
   locationLabel String
   createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  userId        Int?
+  user          User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
   reservation   Reservation?
 
   @@index([contactPhone])
+  @@index([userId])
 }
 
 model Reservation {

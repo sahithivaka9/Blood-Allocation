@@ -7,7 +7,7 @@ import type { Db } from "./db";
 
 export type ReserveInput = {
   patientName: string; contactPhone: string; bloodGroup: BloodGroup; component: ComponentType;
-  units: number; urgency: Urgency; locationLabel: string; stockId: number;
+  units: number; urgency: Urgency; locationLabel: string; stockId: number; userId?: number | null;
 };
 type Tx = Prisma.TransactionClient;
 
@@ -64,11 +64,11 @@ export async function reserveUnits(db: Db, input: ReserveInput, now = new Date()
     if (stock.unitsOnHand - (await heldUnits(tx, stock.id, now)) < input.units) {
       throw new ReservationError("Someone else has just reserved these units. Please choose another blood bank.");
     }
-    const { stockId, ...request } = input;
+    const { stockId, userId, ...request } = input;
     return tx.reservation.create({
       data: {
         referenceCode: newReferenceCode(), units: input.units, createdAt: now, expiresAt: expiryFor(input.urgency, now),
-        stock: { connect: { id: stockId } }, request: { create: { ...request, createdAt: now } },
+        stock: { connect: { id: stockId } }, request: { create: { ...request, createdAt: now, ...(userId ? { user: { connect: { id: userId } } } : {}) } },
       },
     });
   }, { maxWait: 10_000, timeout: 15_000 });
@@ -84,8 +84,8 @@ export type StaffAction = "confirm" | "complete" | "release";
 
 async function transition(
   db: Db, where: Prisma.ReservationWhereInput, action: keyof typeof TRANSITIONS, now: Date, staffId?: number,
-) {
-  await db.$transaction(async (tx) => {
+): Promise<number> {
+  return db.$transaction(async (tx) => {
     const found = await tx.reservation.findFirst({ where, select: { id: true, stockId: true } });
     if (!found) throw new ReservationError("Reservation not found.");
     await lockStock(tx, found.stockId);
@@ -96,11 +96,14 @@ async function transition(
     if (!(from as readonly string[]).includes(status)) {
       throw new ReservationError(`This reservation is ${status.toLowerCase()}, so it can't be changed that way.`);
     }
-    await tx.reservation.update({ where: { id: r.id }, data: { status: to } });
+    // Matching the old status too means a simultaneous expiry cannot be overwritten.
+    const { count } = await tx.reservation.updateMany({ where: { id: r.id, status: r.status }, data: { status: to } });
+    if (!count) throw new ReservationError("This reservation has just changed. Please check it again.");
     if (action === "complete") {
       await tx.stock.update({ where: { id: r.stockId }, data: { unitsOnHand: { decrement: r.units } } });
       await tx.stockChange.create({ data: { stockId: r.stockId, staffId: staffId!, change: -r.units, reason: `Completed ${r.referenceCode}` } });
     }
+    return r.id;
   }, { maxWait: 10_000, timeout: 15_000 });
 }
 
