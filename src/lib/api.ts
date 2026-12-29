@@ -5,7 +5,7 @@ import { ReservationError } from "./reservations";
 /** Wraps a POST handler with a rate limit, validation and safe error messages. */
 export function post<S extends z.ZodType>(name: string, perMinute: number, schema: S, run: (input: z.output<S>) => Promise<unknown>) {
   return async (request: Request): Promise<Response> => {
-    if (!allow(`${name}:${await clientIp()}`, perMinute, 60_000)) {
+    if (!(await allow(`${name}:${await clientIp()}`, perMinute, 60_000))) {
       return Response.json({ error: "Too many requests. Wait a minute, or call a blood bank directly." }, { status: 429 });
     }
     const parsed = schema.safeParse(await request.json().catch(() => null));

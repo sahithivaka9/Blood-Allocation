@@ -8,6 +8,7 @@ export function StaffNav({ bank }: { bank: string }) {
       <nav className="staff-nav">
         <Link href="/staff">Requests</Link>
         <Link href="/staff/stock">Stock</Link>
+        <Link href="/staff/history">History</Link>
         <form action={logout}><button className="link">Log out</button></form>
       </nav>
     </>

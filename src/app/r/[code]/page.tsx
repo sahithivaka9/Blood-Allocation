@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { BankLinks } from "@/components/BankLinks";
 import { CancelButton } from "@/components/CancelButton";
 import { Countdown } from "@/components/Countdown";
 import { SafetyNotice } from "@/components/SafetyNotice";
@@ -25,7 +26,7 @@ const STATUS = {
 export default async function ReservationPage({ params }: { params: Promise<{ code: string }> }) {
   const parsed = cancelSchema.safeParse(await params);
   if (!parsed.success) notFound();
-  if (!allow(`view:${await clientIp()}`, 60, 60_000)) return <p className="error">Too many requests. Wait a minute and try again.</p>;
+  if (!(await allow(`view:${await clientIp()}`, 60, 60_000))) return <p className="error">Too many requests. Wait a minute and try again.</p>;
   // Patient name and phone are deliberately not loaded.
   const r = await getDb().reservation.findUnique({
     where: { referenceCode: parsed.data.code },
@@ -56,6 +57,8 @@ export default async function ReservationPage({ params }: { params: Promise<{ co
         {bank.locationSource !== "DIRECTORY" && <p className="tag amber">Approximate location: call for directions</p>}
         <p>Phone: {bank.phone}</p>
         {tel && <a className="button call big" href={`tel:${tel}`}>Call blood bank now</a>}
+        <BankLinks bank={{ ...bank, approximate: bank.locationSource !== "DIRECTORY" }}
+          share={`Blood reservation ${r.referenceCode}: ${r.units} unit(s) of ${r.stock.bloodGroup} ${COMPONENT_LABELS[r.stock.component].toLowerCase()} at ${bank.name}, phone ${bank.phone}. Call to confirm.`} sharePage />
       </section>
       {active && <CancelButton code={r.referenceCode} />}
       <p className="muted">Save this page or write down the code. Anyone with the code can cancel this reservation.</p>

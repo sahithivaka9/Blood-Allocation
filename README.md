@@ -56,6 +56,36 @@ Run `create` again with the same email to get a new password.
 ### Next time
 Open Docker Desktop, then run `npm run db:start` and `npm start`.
 
+## Put it online (Vercel and Neon)
+Both have free plans. Vercel's free plan is for personal, non-commercial use only.
+
+1. Sign in at [vercel.com](https://vercel.com) with the GitHub account that owns this repository.
+2. Choose **Add New > Project** and import **Blood-Allocation**. Before deploying, open **Environment Variables** and add `SESSION_SECRET`. To make a value, run this in PowerShell and copy the result:
+   ```powershell
+   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+   ```
+3. Press **Deploy**. This first try fails because there is no database yet. That is expected.
+4. In the project, open **Storage**, create a **Neon** Postgres database and connect it to the project. Choose the **Singapore** region if offered. If you choose another, change `regions` in `vercel.json` to the [Vercel region](https://vercel.com/docs/regions) nearest to it.
+5. In **Settings > Environment Variables**, check that `DATABASE_URL` and `DATABASE_URL_UNPOOLED` are there. If the second is missing, add it with Neon's direct (unpooled) connection string.
+6. Open **Deployments** and redeploy the latest one. It creates the tables, imports the data and builds the site.
+7. Open the `https://` address Vercel gives you. "Use my location" works there on phones.
+
+To create staff logins for the online site, make a file named `.env.hosted` in the project folder with one line, using the value from Vercel:
+```
+DATABASE_URL=postgresql://...
+```
+Then run `npm run staff:hosted find pune` and `npm run staff:hosted create 1234 staff@example.com`.
+Never share or commit this file. Git already ignores it.
+
+After that, every push to `main` updates the site. Stock and reservations are kept.
+
+## Use it on a phone
+Open the `https://` address. To add it to the home screen:
+- **Android (Chrome):** menu > **Add to Home screen**
+- **iPhone (Safari):** Share > **Add to Home Screen**
+
+It still needs an internet connection.
+
 ## Tests
 ```powershell
 npm test
@@ -66,6 +96,7 @@ The database must be running. Tests use a separate database (`bloodbank_test`), 
 - distance sorting and widening the search
 - lock expiry, cancelling, confirming and completing
 - two people requesting the last units at the same moment
+- request limits, staff history and erasing old patient details
 - staff access, import cleaning, phone numbers and validation
 
 ## Settings
@@ -77,6 +108,7 @@ Change these in `.env`, then restart the website.
 | `LOCK_HOURS_NORMAL` | 24 | Hours a normal reservation is held |
 | `MAX_UNITS_PER_REQUEST` | 10 | Most units in one request |
 | `MAX_ACTIVE_LOCKS_PER_PHONE` | 3 | Most active reservations per phone number |
+| `PATIENT_RETENTION_DAYS` | 30 | Days until patient details are erased after a reservation ends |
 | `SEARCH_RADII_KM` | 25,50,100,250 | Search circles, before searching all of India |
 | `PLACE_LOOKUP_ONLINE` | true | Ask OpenStreetMap about places missing from the directory |
 
@@ -85,7 +117,7 @@ Change these in `.env`, then restart the website.
 - **Available units:** units on hand minus active reservations. Expired reservations stop counting at once, so no background job is needed.
 - **No double booking:** each reservation locks its stock row in a database transaction, then checks availability again.
 - **Confirming:** stops the timer. Units stay held until staff complete the request (which deducts them) or release it.
-- **Privacy:** the patient's name and phone are sent only when reserving, and only that blood bank's staff can see them. Place searches send OpenStreetMap only the place typed.
+- **Privacy:** the patient's name and phone are sent only when reserving, and only that blood bank's staff can see them. They are erased some time after the reservation ends (the check runs when people use the site). Place searches send OpenStreetMap only the place typed.
 
 ## Data
 - `data/blood_banks.csv`: the data.gov.in "Blood Bank Directory", from an [April 2018 copy](https://github.com/atmajitg/bloodbanks). Named officers' details were removed.
@@ -95,13 +127,13 @@ Importing again updates blood banks and keeps current stock. To put stock back t
 Missing or clearly wrong map positions are estimated from the same PIN code, city or district, and labelled "Approximate location".
 
 ## Before any real use
-This is a demo. Real use would need live stock from blood banks, verified contact details, medical and legal review, a rule for deleting old patient details, HTTPS hosting, and rate limits shared between servers.
-Browsers allow "Use my location" only on `localhost` or HTTPS.
+This is a demo. Real use would need live stock from blood banks, verified contact details, medical and legal review, and a privacy policy.
 
 ## Problems
 | Message | Fix |
 |---|---|
 | `failed to connect to the docker API` | Open Docker Desktop and wait for it to start |
 | `Can't reach database server` | Run `npm run db:start` |
+| "Use my location" does nothing | Choose **Allow** when the browser asks. If it was blocked, click the icon beside the web address, allow **Location** and reload. On a phone, the site must be on `https://`. You can always tap the map or type a city |
 | `port is already allocated` | Another program uses port 5433. Close it, or change 5433 in both `docker-compose.yml` and `.env` |
 | `password authentication failed` | `.env` was recreated after the database. Restore the old `.env`. If you don't need the data, `docker compose down -v` **deletes the database**, then repeat step 3 |

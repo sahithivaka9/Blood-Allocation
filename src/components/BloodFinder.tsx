@@ -3,11 +3,15 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { BLOOD_GROUPS, type BloodGroup, COMPONENT_LABELS, COMPONENTS, type ComponentType } from "@/lib/compatibility";
+import { inIndia, type Point } from "@/lib/geo";
+import { currentPosition } from "@/lib/locate";
 import type { BankResult, SearchResult, StockOption } from "@/lib/matching";
 import { firstPhone, indianMobile } from "@/lib/phone";
 import type { Place } from "@/lib/places";
+import { BankLinks } from "./BankLinks";
 import { SafetyNotice } from "./SafetyNotice";
 
+const LocationPicker = dynamic(() => import("./LocationPicker"), { ssr: false, loading: () => <div className="map" /> });
 const ResultsMap = dynamic(() => import("./ResultsMap"), { ssr: false, loading: () => <div className="map" /> });
 
 async function send<T>(url: string, body: unknown): Promise<T> {
@@ -35,6 +39,8 @@ export function BloodFinder({ maxUnits, lockHours }: { maxUnits: number; lockHou
   const [choices, setChoices] = useState<Place[]>([]);
   const [locationNote, setLocationNote] = useState("");
   const [locating, setLocating] = useState(false);
+  const [showMap, setShowMap] = useState(false);
+  const attempt = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [search, setSearch] = useState<Search | null>(null);
@@ -45,21 +51,46 @@ export function BloodFinder({ maxUnits, lockHours }: { maxUnits: number; lockHou
   useEffect(() => { if (search) heading.current?.focus(); }, [search]);
   useEffect(() => { if (chosen) dialog.current?.showModal(); else dialog.current?.close(); }, [chosen]);
 
-  function useMyLocation() {
-    const denied = "We couldn't get your location. Type a city or PIN code instead.";
-    if (!navigator.geolocation) return setLocationNote(denied);
+  function choose(next: Place) {
+    attempt.current++; // Ignore any location lookup still running.
+    setLocating(false);
+    setLocationNote("");
+    setChoices([]);
+    setPlaceText("");
+    setPlace(next);
+  }
+
+  async function namePoint(point: Point, how: string) {
+    const mine = attempt.current;
+    const near = await send<{ label: string | null }>("/api/places/near", point).catch(() => null);
+    if (near?.label && mine === attempt.current) setPlace({ ...point, label: `${near.label} (${how})` });
+  }
+
+  function pickOnMap(point: Point) {
+    if (!inIndia(point)) return setLocationNote("Choose a place inside India.");
+    choose({ ...point, label: "the point on the map" });
+    void namePoint(point, "point on the map");
+  }
+
+  async function findMe() {
+    const mine = ++attempt.current;
+    setPlace(null);
     setLocating(true);
     setLocationNote("");
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        setLocating(false);
-        setChoices([]);
-        setPlaceText("");
-        setPlace({ label: "Current location", latitude: coords.latitude, longitude: coords.longitude });
-      },
-      () => { setLocating(false); setLocationNote(denied); },
-      { timeout: 10_000, maximumAge: 300_000 },
-    );
+    try {
+      const { point, accuracyKm } = await currentPosition();
+      if (mine !== attempt.current) return;
+      if (!inIndia(point)) throw new Error("Your device reports a location outside India. Tap the map or type a city instead.");
+      choose({ ...point, label: "your location" });
+      setShowMap(true);
+      if (accuracyKm > 3) setLocationNote(`Your device only knows your location to within about ${Math.round(accuracyKm)} km. If the pin is wrong, tap the right place on the map.`);
+      void namePoint(point, "your location");
+    } catch (e) {
+      if (mine !== attempt.current) return;
+      setLocating(false);
+      setLocationNote(message(e));
+      setShowMap(true);
+    }
   }
 
   async function run(from: Place, beyondKm?: number) {
@@ -83,7 +114,7 @@ export function BloodFinder({ maxUnits, lockHours }: { maxUnits: number; lockHou
         if (!places.length) throw new Error("We couldn't find that place. Try a nearby city or a 6-digit PIN code.");
         if (places.length > 1) return setChoices(places);
         from = places[0];
-        setPlace(from);
+        choose(from);
       }
       await run(from);
     } catch (e) {
@@ -136,6 +167,7 @@ export function BloodFinder({ maxUnits, lockHours }: { maxUnits: number; lockHou
           {bank.openingHours && <p className="muted">Hours (2018): {bank.openingHours}</p>}
           <p>Phone: {bank.phone}{bank.helpline && bank.helpline !== bank.phone && ` · Helpline: ${bank.helpline}`}</p>
           {tel && <a className="button call" href={`tel:${tel}`}>Call blood bank</a>}
+          <BankLinks bank={bank} share={`${bank.name}, ${bank.city}. Phone ${bank.phone}. Call to confirm blood is available.`} />
           {bank.options.map((option) => (
             <div key={option.stockId} className="option">
               <span><b className="group">{option.bloodGroup}</b> {plural(option.available)} available <small>(sample)</small></span>
@@ -238,16 +270,19 @@ export function BloodFinder({ maxUnits, lockHours }: { maxUnits: number; lockHou
         </label>
         <fieldset>
           <legend>Where is the blood needed?</legend>
-          <button type="button" className="secondary wide" disabled={locating} onClick={useMyLocation}>{locating ? "Finding you…" : "Use my location"}</button>
+          <button type="button" className="secondary wide" onClick={findMe}>{locating ? "Finding you… (tap to try again)" : "Use my location"}</button>
+          {locating && <p className="info" role="status">If your browser asks to use your location, choose <strong>Allow</strong>. You can also type a city below.</p>}
           {place && <p className="info" role="status">Searching near: <strong>{place.label}</strong></p>}
-          {locationNote && <p className="error" role="alert">{locationNote}</p>}
+          {locationNote && <p className="warn" role="alert">{locationNote}</p>}
+          {showMap ? <LocationPicker point={place} onPick={pickOnMap} />
+            : <button type="button" className="link" onClick={() => setShowMap(true)}>Choose on a map</button>}
           <label>Or type a city or PIN code
-            <input maxLength={80} value={placeText} onChange={(e) => { setPlaceText(e.target.value); setPlace(null); setChoices([]); }} />
+            <input maxLength={80} value={placeText} onChange={(e) => { attempt.current++; setLocating(false); setLocationNote(""); setPlaceText(e.target.value); setPlace(null); setChoices([]); }} />
           </label>
           {choices.length > 0 && !place && (
             <div role="group" aria-label="Choose a place">
               <p><strong>Which one do you mean?</strong></p>
-              {choices.map((c) => <button key={c.label + c.latitude} type="button" className="secondary wide" onClick={() => { setPlace(c); setChoices([]); }}>{c.label}</button>)}
+              {choices.map((c) => <button key={c.label + c.latitude} type="button" className="secondary wide" onClick={() => choose(c)}>{c.label}</button>)}
             </div>
           )}
         </fieldset>

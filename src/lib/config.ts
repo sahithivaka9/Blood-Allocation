@@ -13,6 +13,7 @@ export const config = {
   },
   maxUnits: Math.floor(positive("MAX_UNITS_PER_REQUEST", 10)),
   maxActiveLocksPerPhone: Math.floor(positive("MAX_ACTIVE_LOCKS_PER_PHONE", 3)),
+  patientRetentionDays: positive("PATIENT_RETENTION_DAYS", 30),
   searchRadiiKm: (process.env.SEARCH_RADII_KM || "25,50,100,250")
     .split(",").map(Number).filter((n) => n > 0).sort((a, b) => a - b),
   placeLookupOnline: process.env.PLACE_LOOKUP_ONLINE !== "false",

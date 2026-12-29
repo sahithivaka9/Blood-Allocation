@@ -1,8 +1,19 @@
 import { config } from "./config";
 import type { Db } from "./db";
-import { inIndia, type Point } from "./geo";
+import { boundingBox, distanceKm, inIndia, type Point } from "./geo";
 
 export type Place = Point & { label: string };
+
+/** Names a point after the nearest blood bank's city, using our own data only. */
+export async function describePoint(db: Db, point: Point): Promise<string | null> {
+  const box = boundingBox(point, 60);
+  const banks = await db.bloodBank.findMany({
+    where: { city: { not: "" }, latitude: { gte: box.minLat, lte: box.maxLat }, longitude: { gte: box.minLng, lte: box.maxLng } },
+    select: { city: true, state: true, latitude: true, longitude: true },
+  });
+  const nearest = banks.sort((a, b) => distanceKm(point, a) - distanceKm(point, b))[0];
+  return nearest ? `${nearest.city}, ${nearest.state}` : null;
+}
 
 const cache = new Map<string, Place[]>();
 let nextOnlineLookup = 0;

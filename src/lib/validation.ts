@@ -34,6 +34,8 @@ export const reserveSchema = z.object({
   stockId: id,
 });
 
+export const pointSchema = searchSchema.pick({ latitude: true, longitude: true });
+
 export const placeSchema = z.object({
   query: z.string().trim().min(2, "Type a city or 6-digit PIN code").max(80)
     .regex(/^[\p{L}\p{M}\d\s.,'()-]+$/u, "Type a city or 6-digit PIN code")

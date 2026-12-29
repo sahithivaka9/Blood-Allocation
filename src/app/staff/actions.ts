@@ -14,7 +14,7 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
   const parsed = loginSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: "Enter your email and password." };
   const { email, password } = parsed.data;
-  if (!allow(`login:${await clientIp()}`, 10, 15 * 60_000) || !allow(`login:${email}`, 10, 15 * 60_000)) {
+  if (!(await allow(`login:${await clientIp()}`, 10, 15 * 60_000)) || !(await allow(`login:${email}`, 10, 15 * 60_000))) {
     return { error: "Too many attempts. Try again in 15 minutes." };
   }
   const staff = await getDb().staffUser.findUnique({ where: { email } });

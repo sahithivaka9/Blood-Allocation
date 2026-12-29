@@ -116,6 +116,15 @@ model StaffUser {
   changes      StockChange[]
 }
 
+/// Request limits, shared by every copy of the server. Keys are hashed, so no IP or email is stored.
+model RateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime @db.Timestamptz(3)
+
+  @@index([resetAt])
+}
+
 model StockChange {
   id        Int       @id @default(autoincrement())
   stockId   Int
