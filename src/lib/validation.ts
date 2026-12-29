@@ -1,0 +1,52 @@
+import { z } from "zod";
+import { BLOOD_GROUPS, COMPONENTS } from "./compatibility";
+import { config } from "./config";
+import { INDIA } from "./geo";
+import { indianMobile } from "./phone";
+
+const id = z.number().int().positive().max(2_147_483_647);
+const need = {
+  bloodGroup: z.enum(BLOOD_GROUPS, "Choose a blood group"),
+  component: z.enum(COMPONENTS, "Choose what is needed"),
+  units: z.number("Enter the units needed").int("Units must be a whole number").min(1, "At least 1 unit")
+    .max(config.maxUnits, `At most ${config.maxUnits} units online. Call the blood bank for more.`),
+};
+const outside = "That location is outside India. Type a city or PIN code instead.";
+
+export const searchSchema = z.object({
+  ...need,
+  latitude: z.number().min(INDIA.minLat, outside).max(INDIA.maxLat, outside),
+  longitude: z.number().min(INDIA.minLng, outside).max(INDIA.maxLng, outside),
+  beyondKm: z.number().min(0).max(5000).optional(),
+});
+
+export const reserveSchema = z.object({
+  ...need,
+  patientName: z.string().trim().min(2, "Enter the patient's name").max(80, "Name is too long")
+    .regex(/^[\p{L}\p{M}][\p{L}\p{M}\s.'’-]*$/u, "Use letters only in the patient's name"),
+  contactPhone: z.string().max(20).transform((value, ctx) => {
+    const phone = indianMobile(value);
+    if (!phone) ctx.addIssue({ code: "custom", message: "Enter a 10-digit Indian mobile number" });
+    return phone ?? "";
+  }),
+  urgency: z.enum(["EMERGENCY", "NORMAL"]),
+  locationLabel: z.string().trim().min(1).max(120),
+  stockId: id,
+});
+
+export const placeSchema = z.object({
+  query: z.string().trim().min(2, "Type a city or 6-digit PIN code").max(80)
+    .regex(/^[\p{L}\p{M}\d\s.,'()-]+$/u, "Type a city or 6-digit PIN code")
+    .refine((q) => !/^\d+$/.test(q) || /^[1-9]\d{5}$/.test(q), "A PIN code has 6 digits"),
+});
+
+export const cancelSchema = z.object({ code: z.string().regex(/^[2-9A-Z]{5}-[2-9A-Z]{5}$/) });
+
+export const loginSchema = z.object({ email: z.email().max(200).toLowerCase(), password: z.string().min(1).max(72) });
+export const staffActionSchema = z.object({
+  id: z.coerce.number().pipe(id), action: z.enum(["confirm", "complete", "release"]),
+});
+const count = z.string().regex(/^\d{1,5}$/).transform(Number);
+export const stockSchema = z.object({
+  component: z.enum(COMPONENTS), bloodGroup: z.enum(BLOOD_GROUPS), units: count, previous: count,
+});

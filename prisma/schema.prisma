@@ -1,0 +1,128 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Component {
+  WHOLE_BLOOD
+  RED_CELLS
+  PLATELETS
+  PLASMA
+}
+
+enum Urgency {
+  EMERGENCY
+  NORMAL
+}
+
+enum LocationSource {
+  DIRECTORY
+  ESTIMATED_PIN
+  ESTIMATED_CITY
+  ESTIMATED_DISTRICT
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  RELEASED
+  EXPIRED
+}
+
+model BloodBank {
+  id             Int            @id @default(autoincrement())
+  sourceId       String         @unique
+  name           String
+  address        String
+  city           String
+  district       String
+  state          String
+  pincode        String?
+  phone          String
+  helpline       String?
+  category       String?
+  openingHours   String?
+  latitude       Float
+  longitude      Float
+  locationSource LocationSource
+  stock          Stock[]
+  staff          StaffUser[]
+
+  @@index([latitude, longitude])
+  @@index([pincode])
+}
+
+/// unitsOnHand is physical stock. Available = unitsOnHand minus active reservations.
+model Stock {
+  id           Int           @id @default(autoincrement())
+  bloodBankId  Int
+  bloodGroup   String
+  component    Component
+  unitsOnHand  Int
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
+  bloodBank    BloodBank     @relation(fields: [bloodBankId], references: [id])
+  reservations Reservation[]
+  changes      StockChange[]
+
+  @@unique([bloodBankId, component, bloodGroup])
+  @@index([component, bloodGroup])
+}
+
+/// Patient details. Only the chosen blood bank's staff may see these.
+model Request {
+  id            Int          @id @default(autoincrement())
+  patientName   String
+  contactPhone  String
+  bloodGroup    String
+  component     Component
+  units         Int
+  urgency       Urgency
+  locationLabel String
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  reservation   Reservation?
+
+  @@index([contactPhone])
+}
+
+model Reservation {
+  id            Int               @id @default(autoincrement())
+  referenceCode String            @unique
+  requestId     Int               @unique
+  stockId       Int
+  units         Int
+  status        ReservationStatus @default(PENDING)
+  expiresAt     DateTime          @db.Timestamptz(3)
+  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime          @updatedAt @db.Timestamptz(3)
+  request       Request           @relation(fields: [requestId], references: [id])
+  stock         Stock             @relation(fields: [stockId], references: [id])
+
+  @@index([stockId, status, expiresAt])
+}
+
+model StaffUser {
+  id           Int           @id @default(autoincrement())
+  bloodBankId  Int
+  email        String        @unique
+  passwordHash String
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  bloodBank    BloodBank     @relation(fields: [bloodBankId], references: [id])
+  changes      StockChange[]
+}
+
+model StockChange {
+  id        Int       @id @default(autoincrement())
+  stockId   Int
+  staffId   Int
+  change    Int
+  reason    String
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  stock     Stock     @relation(fields: [stockId], references: [id])
+  staff     StaffUser @relation(fields: [staffId], references: [id])
+}

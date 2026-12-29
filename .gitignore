@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+.env
+.env.*
+!.env.example
+src/generated/
+data/import-report.csv
+next-env.d.ts
+*.tsbuildinfo
+*.log

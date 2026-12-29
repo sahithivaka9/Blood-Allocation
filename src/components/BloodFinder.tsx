@@ -1,0 +1,262 @@
+"use client";
+import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { BLOOD_GROUPS, type BloodGroup, COMPONENT_LABELS, COMPONENTS, type ComponentType } from "@/lib/compatibility";
+import type { BankResult, SearchResult, StockOption } from "@/lib/matching";
+import { firstPhone, indianMobile } from "@/lib/phone";
+import type { Place } from "@/lib/places";
+import { SafetyNotice } from "./SafetyNotice";
+
+const ResultsMap = dynamic(() => import("./ResultsMap"), { ssr: false, loading: () => <div className="map" /> });
+
+async function send<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .catch(() => { throw new Error("No connection. Check your internet, or call a blood bank directly."); });
+  const data = await res.json().catch(() => ({ error: "Something went wrong. Please try again." }));
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+const message = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
+const plural = (n: number) => `${n} unit${n === 1 ? "" : "s"}`;
+
+type Search = { result: SearchResult; from: Place; bloodGroup: BloodGroup; component: ComponentType; units: number };
+
+export function BloodFinder({ maxUnits, lockHours }: { maxUnits: number; lockHours: { EMERGENCY: number; NORMAL: number } }) {
+  const router = useRouter();
+  const [urgency, setUrgency] = useState<"EMERGENCY" | "NORMAL">("EMERGENCY");
+  const [patientName, setPatientName] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
+  const [bloodGroup, setBloodGroup] = useState<BloodGroup | "">("");
+  const [component, setComponent] = useState<ComponentType>("WHOLE_BLOOD");
+  const [units, setUnits] = useState("1");
+  const [place, setPlace] = useState<Place | null>(null);
+  const [placeText, setPlaceText] = useState("");
+  const [choices, setChoices] = useState<Place[]>([]);
+  const [locationNote, setLocationNote] = useState("");
+  const [locating, setLocating] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState<Search | null>(null);
+  const [chosen, setChosen] = useState<{ bank: BankResult; option: StockOption } | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => { if (search) heading.current?.focus(); }, [search]);
+  useEffect(() => { if (chosen) dialog.current?.showModal(); else dialog.current?.close(); }, [chosen]);
+
+  function useMyLocation() {
+    const denied = "We couldn't get your location. Type a city or PIN code instead.";
+    if (!navigator.geolocation) return setLocationNote(denied);
+    setLocating(true);
+    setLocationNote("");
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setLocating(false);
+        setChoices([]);
+        setPlaceText("");
+        setPlace({ label: "Current location", latitude: coords.latitude, longitude: coords.longitude });
+      },
+      () => { setLocating(false); setLocationNote(denied); },
+      { timeout: 10_000, maximumAge: 300_000 },
+    );
+  }
+
+  async function run(from: Place, beyondKm?: number) {
+    if (!bloodGroup) return;
+    // Patient name and phone are not sent until a blood bank is chosen.
+    const need = { bloodGroup, component, units: Number(units) };
+    const result = await send<SearchResult>("/api/search", { ...need, latitude: from.latitude, longitude: from.longitude, beyondKm });
+    setSearch({ result, from, ...need });
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setError("");
+    if (!indianMobile(contactPhone)) return setError("Enter a 10-digit Indian mobile number.");
+    setBusy(true);
+    try {
+      let from = place;
+      if (!from) {
+        if (!placeText.trim()) throw new Error("Use your location, or type a city or PIN code.");
+        const { places } = await send<{ places: Place[] }>("/api/places", { query: placeText });
+        if (!places.length) throw new Error("We couldn't find that place. Try a nearby city or a 6-digit PIN code.");
+        if (places.length > 1) return setChoices(places);
+        from = places[0];
+        setPlace(from);
+      }
+      await run(from);
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function widen() {
+    if (!search) return;
+    setBusy(true);
+    setError("");
+    try { await run(search.from, search.result.radiusKm ?? undefined); } catch (e) { setError(message(e)); } finally { setBusy(false); }
+  }
+
+  async function reserve() {
+    if (!chosen || !search) return;
+    setBusy(true);
+    setError("");
+    try {
+      const { code } = await send<{ code: string }>("/api/reserve", {
+        patientName, contactPhone, urgency, locationLabel: search.from.label, stockId: chosen.option.stockId,
+        bloodGroup: search.bloodGroup, component: search.component, units: search.units,
+      });
+      router.push(`/r/${code}`);
+    } catch (e) {
+      setError(message(e));
+      setChosen(null);
+      setBusy(false);
+      run(search.from).catch(() => {});
+    }
+  }
+
+  const emergency = urgency === "EMERGENCY";
+
+  if (search) {
+    const { exact, compatible, radiusKm, firstRadiusKm, widened } = search.result;
+    const none = !exact.length && !compatible.length;
+    const card = (bank: BankResult, isExact: boolean) => {
+      const tel = firstPhone(bank.phone);
+      return (
+        <li key={bank.bankId} id={`bank-${bank.bankId}`} className="card">
+          <div className="card-top">
+            <h3>{bank.name}</h3>
+            <span className="distance">{bank.distanceKm.toFixed(1)} km</span>
+          </div>
+          <p>{[bank.address, bank.city, bank.state, bank.pincode].filter(Boolean).join(", ")}</p>
+          {bank.approximate && <p className="tag amber">Approximate location: call for directions</p>}
+          {bank.openingHours && <p className="muted">Hours (2018): {bank.openingHours}</p>}
+          <p>Phone: {bank.phone}{bank.helpline && bank.helpline !== bank.phone && ` · Helpline: ${bank.helpline}`}</p>
+          {tel && <a className="button call" href={`tel:${tel}`}>Call blood bank</a>}
+          {bank.options.map((option) => (
+            <div key={option.stockId} className="option">
+              <span><b className="group">{option.bloodGroup}</b> {plural(option.available)} available <small>(sample)</small></span>
+              <button type="button" className={isExact ? "primary" : "secondary"} onClick={() => setChosen({ bank, option })}>
+                Reserve {plural(search.units)}
+              </button>
+            </div>
+          ))}
+        </li>
+      );
+    };
+    return (
+      <>
+        <button type="button" className="link" onClick={() => { setSearch(null); setError(""); }}>← Change request</button>
+        <h1 ref={heading} tabIndex={-1}>{search.bloodGroup} {COMPONENT_LABELS[search.component].toLowerCase()}, {plural(search.units)}</h1>
+        <p className="muted">Near {search.from.label}. Distances are straight-line, not by road.</p>
+        <SafetyNotice emergency={emergency} />
+        {error && <p className="error" role="alert">{error}</p>}
+        {widened && !none && (
+          <p className="info" role="status">
+            {radiusKm === null
+              ? "We searched all of India, because closer blood banks don't have enough stock."
+              : `We widened the search from ${firstRadiusKm} km to ${radiusKm} km.`}
+          </p>
+        )}
+        {none ? (
+          <p className="error" role="status">No blood bank in this data has {plural(search.units)} in stock. Call your hospital or nearest blood bank, or try fewer units.</p>
+        ) : (
+          <>
+            <ResultsMap from={search.from} exact={exact} compatible={compatible} />
+            <h2>Exact match: {search.bloodGroup}</h2>
+            {exact.length ? <ul className="cards">{exact.map((b) => card(b, true))}</ul>
+              : <p>No {search.bloodGroup} stock {radiusKm === null ? "was found" : `within ${radiusKm} km`}.</p>}
+            {compatible.length > 0 && (
+              <>
+                <h2>Compatible groups (not {search.bloodGroup})</h2>
+                <p className="info">
+                  {search.component === "WHOLE_BLOOD"
+                    ? "Many blood banks give only the exact group for whole blood. Use these only if the blood bank approves."
+                    : "Usually compatible for red cells. The blood bank must approve them."}
+                </p>
+                <ul className="cards">{compatible.map((b) => card(b, false))}</ul>
+              </>
+            )}
+            {radiusKm !== null && <button type="button" className="secondary wide" disabled={busy} onClick={widen}>Search a wider area</button>}
+          </>
+        )}
+        <dialog ref={dialog} onClose={() => setChosen(null)} aria-labelledby="confirm-title">
+          {chosen && (
+            <>
+              <h2 id="confirm-title">Reserve {plural(search.units)} of {chosen.option.bloodGroup}?</h2>
+              <p><strong>{chosen.bank.name}</strong>, {chosen.bank.distanceKm.toFixed(1)} km away</p>
+              {chosen.option.bloodGroup !== search.bloodGroup && <p className="tag amber">Different from the patient&apos;s group ({search.bloodGroup}). The blood bank must approve it.</p>}
+              <p>Units are held for {lockHours[urgency]} hours. The patient&apos;s name and phone number are shared only with this blood bank.</p>
+              <p><strong>This is a demo with sample stock.</strong> You must still call the blood bank.</p>
+              <button type="button" className="primary wide" disabled={busy} onClick={reserve}>{busy ? "Reserving…" : "Reserve now"}</button>
+              <button type="button" className="secondary wide" disabled={busy} onClick={() => setChosen(null)}>Go back</button>
+            </>
+          )}
+        </dialog>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <h1>Find and reserve blood near you</h1>
+      <p className="notice"><strong>Demo website:</strong> stock is sample data. In an emergency, contact your hospital first. <a href="tel:112">Call 112</a></p>
+      <form onSubmit={submit}>
+        <fieldset className="urgency">
+          <legend>How urgent is it?</legend>
+          {(["EMERGENCY", "NORMAL"] as const).map((u) => (
+            <label key={u} className={u.toLowerCase()}>
+              <input type="radio" name="urgency" checked={urgency === u} onChange={() => setUrgency(u)} />
+              <span><b>{u === "EMERGENCY" ? "Emergency" : "Normal"}</b><small>Held for {lockHours[u]} hours</small></span>
+            </label>
+          ))}
+        </fieldset>
+        <fieldset className="groups">
+          <legend>Patient&apos;s blood group</legend>
+          {BLOOD_GROUPS.map((g) => (
+            <label key={g}><input type="radio" name="group" required checked={bloodGroup === g} onChange={() => setBloodGroup(g)} /><span>{g}</span></label>
+          ))}
+        </fieldset>
+        <div className="row">
+          <label>What is needed
+            <select value={component} onChange={(e) => setComponent(e.target.value as ComponentType)}>
+              {COMPONENTS.map((c) => <option key={c} value={c}>{COMPONENT_LABELS[c]}</option>)}
+            </select>
+          </label>
+          <label>Units needed
+            <input type="number" inputMode="numeric" min={1} max={maxUnits} step={1} required value={units} onChange={(e) => setUnits(e.target.value)} />
+          </label>
+        </div>
+        <label>Patient name
+          <input required minLength={2} maxLength={80} autoComplete="off" value={patientName} onChange={(e) => setPatientName(e.target.value)} />
+        </label>
+        <label>Contact mobile number
+          <input type="tel" required maxLength={20} autoComplete="tel" placeholder="10-digit number" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} />
+        </label>
+        <fieldset>
+          <legend>Where is the blood needed?</legend>
+          <button type="button" className="secondary wide" disabled={locating} onClick={useMyLocation}>{locating ? "Finding you…" : "Use my location"}</button>
+          {place && <p className="info" role="status">Searching near: <strong>{place.label}</strong></p>}
+          {locationNote && <p className="error" role="alert">{locationNote}</p>}
+          <label>Or type a city or PIN code
+            <input maxLength={80} value={placeText} onChange={(e) => { setPlaceText(e.target.value); setPlace(null); setChoices([]); }} />
+          </label>
+          {choices.length > 0 && !place && (
+            <div role="group" aria-label="Choose a place">
+              <p><strong>Which one do you mean?</strong></p>
+              {choices.map((c) => <button key={c.label + c.latitude} type="button" className="secondary wide" onClick={() => { setPlace(c); setChoices([]); }}>{c.label}</button>)}
+            </div>
+          )}
+        </fieldset>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button type="submit" className={`primary wide big ${emergency ? "" : "calm"}`} disabled={busy}>
+          {busy ? "Searching…" : emergency ? "Find blood now" : "Find blood"}
+        </button>
+        <p className="muted">Patient details are never shown publicly. They are sent only when you reserve, and only that blood bank can see them.</p>
+      </form>
+    </>
+  );
+}
