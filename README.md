@@ -88,6 +88,12 @@ You need an SMTP account. For a small demo, Gmail works: turn on 2-Step Verifica
 | `EMAIL_FROM` | `Blood Finder <your Gmail address>` |
 | `APP_URL` | the site's address, such as `https://your-site.vercel.app` |
 
+Then check it with a real address and restart the site:
+
+```powershell
+npm run email:test you@gmail.com
+```
+
 **The online site needs these settings.** Without them nobody can create an account or reset a password.
 
 Text messages are not included. In India they need a paid SMS provider and DLT sender registration.

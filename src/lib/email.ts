@@ -1,5 +1,9 @@
 import nodemailer from "nodemailer";
 
+const isLocal = (host: string | undefined) => host === "127.0.0.1" || host === "localhost";
+
+/** True when emails only reach the test inbox on this computer. */
+export const usesTestInbox = () => isLocal(process.env.SMTP_HOST);
 export const emailEnabled = () => Boolean(process.env.SMTP_HOST);
 
 /** Never taken from the request, so nobody can make our emails link to another site. */
@@ -13,7 +17,7 @@ export async function sendEmail(to: string, subject: string, text: string): Prom
   const host = process.env.SMTP_HOST;
   if (!host) throw new Error("Email is not set up");
   const port = Number(process.env.SMTP_PORT) || 587;
-  const local = host === "127.0.0.1" || host === "localhost";
+  const local = isLocal(host);
   const transport = nodemailer.createTransport({
     host, port, secure: port === 465, requireTLS: !local && port !== 465,
     auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD } : undefined,

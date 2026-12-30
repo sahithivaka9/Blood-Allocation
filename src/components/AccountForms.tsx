@@ -29,7 +29,9 @@ export function PasswordForm({ isNew }: { isNew: boolean }) {
       </form>
       {sent.email && (
         <form action={save}>
-          <p className="info" role="status">We sent a code to <strong>{sent.email}</strong>. It works for 10 minutes. Check spam if you don&apos;t see it.</p>
+          {sent.testInbox
+            ? <p className="warn" role="status">Test mode: real email is not set up, so nothing was sent to {sent.email}. <a href="http://localhost:8025" target="_blank" rel="noopener noreferrer">Open the test inbox</a> to see the code.</p>
+            : <p className="info" role="status">We sent a code to <strong>{sent.email}</strong>. It works for 10 minutes. Check spam if you don&apos;t see it.</p>}
           <input type="hidden" name="email" value={sent.email} autoComplete="username" />
           <label>6-digit code<input name="code" className="code-input" required inputMode="numeric" autoComplete="one-time-code" maxLength={7} autoFocus /></label>
           <label>{isNew ? "Choose a password" : "New password"} (at least 8 characters)<input name="password" type="password" required minLength={8} maxLength={72} autoComplete="new-password" /></label>

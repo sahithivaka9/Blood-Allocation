@@ -3,12 +3,12 @@ import { redirect } from "next/navigation";
 import { logIn, setPassword } from "@/lib/accounts";
 import { currentUser, endSession, requireUser, startSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import { emailEnabled, sendEmail } from "@/lib/email";
+import { emailEnabled, sendEmail, usesTestInbox } from "@/lib/email";
 import { createLoginCode } from "@/lib/login-codes";
 import { allow, clientIp } from "@/lib/rate-limit";
 import { cancelSchema, emailSchema, loginSchema, newPasswordSchema } from "@/lib/validation";
 
-export type AccountState = { email?: string; error?: string };
+export type AccountState = { email?: string; error?: string; testInbox?: boolean };
 const HOUR = 3_600_000;
 
 /** Only our own reservation pages are allowed here, never another website. */
@@ -47,7 +47,7 @@ export async function requestCode(_: AccountState, form: FormData): Promise<Acco
     console.error("code email failed:", e instanceof Error ? e.name : "unknown error");
     return { error: "We couldn't send the email. Please try again." };
   }
-  return { email };
+  return { email, testInbox: usesTestInbox() };
 }
 
 export async function savePassword(_: AccountState, form: FormData): Promise<AccountState> {
