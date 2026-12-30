@@ -1,4 +1,3 @@
-import { BLOOD_GROUPS, COMPONENTS } from "./compatibility";
 import { distanceKm, inIndia, median, type Point } from "./geo";
 import { firstPhone } from "./phone";
 
@@ -10,10 +9,8 @@ export type CleanBank = Point & {
   pincode: string | null; phone: string; helpline: string | null; category: string | null;
   openingHours: string | null; locationSource: LocationSource;
 };
-export type CleanStock = { sourceId: string; bloodGroup: string; component: string; units: number };
 
 const BANKS = "blood_banks.csv";
-const STOCK = "sample_stock.csv";
 // A bank further than this from the middle of its city or district is misplaced.
 const LIMIT_KM = { city: 60, district: 100, nearestInState: 200 };
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -115,25 +112,4 @@ export function cleanBanks(rows: Row[]): { banks: CleanBank[]; issues: Issue[] }
     issues.push({ ...issue, action: "changed", reason: `${badLocation}: estimated from ${match.label}` });
   }
   return { banks, issues };
-}
-
-export function cleanStock(rows: Row[], bankIds: Set<string>): { stock: CleanStock[]; issues: Issue[] } {
-  const issues: Issue[] = [];
-  const stock: CleanStock[] = [];
-  const seen = new Set<string>();
-  rows.forEach((r, i) => {
-    const key = `${r.source_id}|${r.component}|${r.blood_group}`;
-    const reason = !bankIds.has(r.source_id) ? "blood bank was not imported"
-      : !(BLOOD_GROUPS as readonly string[]).includes(r.blood_group) ? "unknown blood group"
-      : !(COMPONENTS as readonly string[]).includes(r.component) ? "unknown component"
-      : !/^\d{1,5}$/.test(r.units ?? "") ? "units is not a whole number of 0 or more"
-      : seen.has(key) ? "repeated stock row" : null;
-    if (reason) {
-      issues.push({ file: STOCK, line: i + 2, id: r.source_id ?? "", action: "skipped", reason });
-      return;
-    }
-    seen.add(key);
-    stock.push({ sourceId: r.source_id, bloodGroup: r.blood_group, component: r.component, units: Number(r.units) });
-  });
-  return { stock, issues };
 }

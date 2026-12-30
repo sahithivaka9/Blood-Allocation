@@ -16,7 +16,7 @@ let otherStaff: typeof staff;
 async function addBank(sourceId: string, latitude: number, unitsOnHand: number, bloodGroup = "O+") {
   return db.bloodBank.create({
     data: { sourceId, name: sourceId, address: "", city: "", district: "", state: "", phone: "01123456789", latitude, longitude: 77.2,
-      locationSource: "DIRECTORY", stock: { create: { bloodGroup, component: "RED_CELLS", unitsOnHand } } },
+      locationSource: "DIRECTORY", live: true, stockReportedAt: new Date("2026-01-10T00:00:00Z"), stock: { create: { bloodGroup, component: "RED_CELLS", unitsOnHand } } },
     include: { stock: true },
   });
 }

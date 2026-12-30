@@ -28,7 +28,7 @@ export function updateMessage(u: Update, site: string): { subject: string; text:
       `Reserved: ${u.units} unit${u.units === 1 ? "" : "s"} of ${u.bloodGroup} ${COMPONENT_LABELS[u.component].toLowerCase()}`,
       `Blood bank: ${u.bankName}, phone ${u.bankPhone}`, "",
       `See the latest status: ${site}/r/${u.referenceCode}`, "",
-      "This is a demo website with sample stock. Always call the blood bank to confirm. In an emergency, contact your hospital or call 112.",
+      "This is a demo website. Always call the blood bank to confirm. In an emergency, contact your hospital or call 112.",
     ].join("\n"),
   };
 }

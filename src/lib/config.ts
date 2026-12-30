@@ -16,5 +16,11 @@ export const config = {
   patientRetentionDays: positive("PATIENT_RETENTION_DAYS", 30),
   searchRadiiKm: (process.env.SEARCH_RADII_KM || "25,50,100,250")
     .split(",").map(Number).filter((n) => n > 0).sort((a, b) => a - b),
+  /** Off while the site is being built. Staff always need to log in. */
+  requireLogin: process.env.REQUIRE_LOGIN === "true",
+  /** Ask e-RaktKosh again when our copy of a state is older than this. */
+  liveRefreshMinutes: positive("LIVE_REFRESH_MINUTES", 15),
+  /** Hide stock that a blood bank has not updated for this long. */
+  maxStockAgeDays: positive("MAX_STOCK_AGE_DAYS", 3),
   placeLookupOnline: process.env.PLACE_LOOKUP_ONLINE !== "false",
 };

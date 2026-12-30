@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { config } from "./config";
 import { getDb } from "./db";
 
 /** Staff and public sessions are signed differently, so one can never be used as the other. */
@@ -49,9 +50,15 @@ export async function currentUser() {
   return { id: user.id, email: user.email };
 }
 
-/** Every public page except the login pages calls this. */
+/** Every public page except the login pages calls this. Returns null for guests when login is switched off. */
 export async function requireUser(next = "") {
-  return (await currentUser()) ?? redirect(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
+  const user = await currentUser();
+  return user || !config.requireLogin ? user : redirect(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
+}
+
+/** For pages that only make sense with an account. */
+export async function requireAccount() {
+  return (await currentUser()) ?? redirect("/login");
 }
 
 /** Every staff page and action calls this. The blood bank always comes from here, never from the browser. */

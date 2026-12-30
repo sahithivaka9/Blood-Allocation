@@ -1,14 +1,16 @@
 export const BLOOD_GROUPS = ["O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-"] as const;
 export type BloodGroup = (typeof BLOOD_GROUPS)[number];
 
-export const COMPONENTS = ["WHOLE_BLOOD", "RED_CELLS", "PLATELETS", "PLASMA"] as const;
+export const COMPONENTS = ["WHOLE_BLOOD", "RED_CELLS", "PLATELETS", "SINGLE_DONOR_PLATELETS", "PLASMA", "CRYOPRECIPITATE"] as const;
 export type ComponentType = (typeof COMPONENTS)[number];
 
 export const COMPONENT_LABELS: Record<ComponentType, string> = {
   WHOLE_BLOOD: "Whole blood",
   RED_CELLS: "Red cells",
   PLATELETS: "Platelets",
-  PLASMA: "Plasma",
+  SINGLE_DONOR_PLATELETS: "Single donor platelets",
+  PLASMA: "Fresh frozen plasma",
+  CRYOPRECIPITATE: "Cryoprecipitate",
 };
 
 /** Red cells: the donor must not carry an antigen (A, B, RhD) the patient lacks. */

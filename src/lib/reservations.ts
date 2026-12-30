@@ -64,6 +64,9 @@ export async function reserveUnits(db: Db, input: ReserveInput, now = new Date()
     if (stock.unitsOnHand - (await heldUnits(tx, stock.id, now)) < input.units) {
       throw new ReservationError("Someone else has just reserved these units. Please choose another blood bank.");
     }
+    if (!(await tx.staffUser.count({ where: { bloodBankId: stock.bloodBankId } }))) {
+      throw new ReservationError("This blood bank doesn't take online reservations. Please call them.");
+    }
     const { stockId, userId, ...request } = input;
     return tx.reservation.create({
       data: {
@@ -100,7 +103,7 @@ async function transition(
     const { count } = await tx.reservation.updateMany({ where: { id: r.id, status: r.status }, data: { status: to } });
     if (!count) throw new ReservationError("This reservation has just changed. Please check it again.");
     if (action === "complete") {
-      await tx.stock.update({ where: { id: r.stockId }, data: { unitsOnHand: { decrement: r.units } } });
+      await tx.stock.update({ where: { id: r.stockId }, data: { unitsOnHand: { decrement: r.units }, staffUpdatedAt: now } });
       await tx.stockChange.create({ data: { stockId: r.stockId, staffId: staffId!, change: -r.units, reason: `Completed ${r.referenceCode}` } });
     }
     return r.id;
@@ -134,7 +137,7 @@ export async function setStock(
       throw new ReservationError(`${held} units are reserved. Release a request before going below that.`);
     }
     if (input.units === stock.unitsOnHand) return;
-    await tx.stock.update({ where: { id: row.id }, data: { unitsOnHand: input.units } });
+    await tx.stock.update({ where: { id: row.id }, data: { unitsOnHand: input.units, staffUpdatedAt: now } });
     await tx.stockChange.create({
       data: { stockId: row.id, staffId: staff.id, change: input.units - stock.unitsOnHand, reason: "Stock updated by staff" },
     });

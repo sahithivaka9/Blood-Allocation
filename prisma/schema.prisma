@@ -11,7 +11,9 @@ enum Component {
   WHOLE_BLOOD
   RED_CELLS
   PLATELETS
+  SINGLE_DONOR_PLATELETS
   PLASMA
+  CRYOPRECIPITATE
 }
 
 enum Urgency {
@@ -51,10 +53,15 @@ model BloodBank {
   latitude       Float
   longitude      Float
   locationSource LocationSource
+  /// true: from e-RaktKosh, with current stock. false: 2018 directory, used only to look up places.
+  live            Boolean   @default(false)
+  stateCode       Int?
+  /// When the blood bank last reported its stock to e-RaktKosh.
+  stockReportedAt DateTime? @db.Timestamptz(3)
   stock          Stock[]
   staff          StaffUser[]
 
-  @@index([latitude, longitude])
+  @@index([live, latitude, longitude])
   @@index([pincode])
 }
 
@@ -66,6 +73,8 @@ model Stock {
   component    Component
   unitsOnHand  Int
   updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
+  /// Set when staff change stock here. The newer of this and the e-RaktKosh report wins.
+  staffUpdatedAt DateTime?   @db.Timestamptz(3)
   bloodBank    BloodBank     @relation(fields: [bloodBankId], references: [id])
   reservations Reservation[]
   changes      StockChange[]
@@ -136,6 +145,14 @@ model StaffUser {
   createdAt    DateTime      @default(now()) @db.Timestamptz(3)
   bloodBank    BloodBank     @relation(fields: [bloodBankId], references: [id])
   changes      StockChange[]
+}
+
+/// When each state was last copied from e-RaktKosh.
+model StateSync {
+  stateCode Int       @id
+  startedAt DateTime? @db.Timestamptz(3)
+  fetchedAt DateTime? @db.Timestamptz(3)
+  failedAt  DateTime? @db.Timestamptz(3)
 }
 
 /// Request limits, shared by every copy of the server. Keys are hashed, so no IP or email is stored.

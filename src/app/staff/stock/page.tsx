@@ -18,7 +18,7 @@ export default async function StockPage() {
     <>
       <StaffNav bank={`${staff.bloodBank.name}, ${staff.bloodBank.city}`} />
       <h1>Stock</h1>
-      <p className="muted">Enter all units you physically have, including reserved ones.</p>
+      <p className="muted">Enter all units you physically have, including reserved ones. If your blood bank sends a newer report to e-RaktKosh, that replaces the numbers here.</p>
       {COMPONENTS.map((component) => (
         <section key={component} className="card">
           <h2>{COMPONENT_LABELS[component]}</h2>

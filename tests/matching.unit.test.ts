@@ -21,10 +21,12 @@ describe("blood compatibility", () => {
       expect([...groups].sort()).toEqual([...RED_CELLS[patient]].sort());
     }
   });
-  it("offers only the exact group for platelets and plasma", () => {
+  it("offers only the exact group for platelets, plasma and cryoprecipitate", () => {
     for (const patient of BLOOD_GROUPS) {
       expect(donorGroups(patient, "PLATELETS")).toEqual([patient]);
       expect(donorGroups(patient, "PLASMA")).toEqual([patient]);
+      expect(donorGroups(patient, "SINGLE_DONOR_PLATELETS")).toEqual([patient]);
+      expect(donorGroups(patient, "CRYOPRECIPITATE")).toEqual([patient]);
     }
   });
 });
@@ -34,7 +36,7 @@ describe("distance", () => {
   const mumbai = { latitude: 19.076, longitude: 72.8777 };
   const bank = (bankId: number, latitude: number, bloodGroup: Candidate["bloodGroup"], available = 5): Candidate => ({
     bankId, latitude, longitude: 77.209, bloodGroup, available, stockId: bankId * 10 + BLOOD_GROUPS.indexOf(bloodGroup),
-    name: `Bank ${bankId}`, address: "", city: "", state: "", pincode: null, phone: "", helpline: null, openingHours: null, approximate: false,
+    name: `Bank ${bankId}`, address: "", city: "", state: "", pincode: null, phone: "", helpline: null, openingHours: null, approximate: false, category: null, reportedAt: "2026-01-01", accepts: true,
   });
   it("measures Delhi to Mumbai as about 1,150 km", () => {
     expect(distanceKm(delhi, mumbai)).toBeGreaterThan(1140);

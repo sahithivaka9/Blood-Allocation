@@ -5,6 +5,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { BLOOD_GROUPS, type BloodGroup, COMPONENT_LABELS, COMPONENTS, type ComponentType } from "@/lib/compatibility";
 import { inIndia, type Point } from "@/lib/geo";
 import { currentPosition } from "@/lib/locate";
+import type { LiveStatus } from "@/lib/live-sync";
 import type { BankResult, SearchResult, StockOption } from "@/lib/matching";
 import { firstPhone, indianMobile } from "@/lib/phone";
 import type { Place } from "@/lib/places";
@@ -23,11 +24,19 @@ async function send<T>(url: string, body: unknown): Promise<T> {
   return data;
 }
 const message = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
+const ago = (date: Date | string) => {
+  const minutes = Math.max(0, Math.round((Date.now() - new Date(date).getTime()) / 60_000));
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? `${hours} hour${hours === 1 ? "" : "s"} ago` : `${Math.round(hours / 24)} days ago`;
+};
+const isOld = (date: Date | string) => Date.now() - new Date(date).getTime() > 86_400_000;
 const plural = (n: number) => `${n} unit${n === 1 ? "" : "s"}`;
 
-type Search = { result: SearchResult; from: Place; bloodGroup: BloodGroup; component: ComponentType; units: number };
+type LiveResult = SearchResult & { source: LiveStatus };
+type Search = { result: LiveResult; from: Place; bloodGroup: BloodGroup; component: ComponentType; units: number };
 
-export function BloodFinder({ userEmail, maxUnits, lockHours }: { userEmail: string; maxUnits: number; lockHours: { EMERGENCY: number; NORMAL: number } }) {
+export function BloodFinder({ userEmail, maxUnits, lockHours }: { userEmail: string | null; maxUnits: number; lockHours: { EMERGENCY: number; NORMAL: number } }) {
   const router = useRouter();
   const [urgency, setUrgency] = useState<"EMERGENCY" | "NORMAL">("EMERGENCY");
   const [patientName, setPatientName] = useState("");
@@ -98,7 +107,7 @@ export function BloodFinder({ userEmail, maxUnits, lockHours }: { userEmail: str
     if (!bloodGroup) return;
     // Patient name and phone are not sent until a blood bank is chosen.
     const need = { bloodGroup, component, units: Number(units) };
-    const result = await send<SearchResult>("/api/search", { ...need, latitude: from.latitude, longitude: from.longitude, beyondKm });
+    const result = await send<LiveResult>("/api/search", { ...need, latitude: from.latitude, longitude: from.longitude, beyondKm });
     setSearch({ result, from, ...need });
   }
 
@@ -161,20 +170,23 @@ export function BloodFinder({ userEmail, maxUnits, lockHours }: { userEmail: str
         <li key={bank.bankId} id={`bank-${bank.bankId}`} className="card">
           <div className="card-top">
             <h3>{bank.name}</h3>
-            <span className="distance">{bank.distanceKm.toFixed(1)} km</span>
+            <span className="distance">{bank.approximate ? `About ${Math.max(1, Math.round(bank.distanceKm))}` : bank.distanceKm.toFixed(1)} km</span>
           </div>
           <p>{[bank.address, bank.city, bank.state, bank.pincode].filter(Boolean).join(", ")}</p>
-          {bank.approximate && <p className="tag amber">Approximate location: call for directions</p>}
-          {bank.openingHours && <p className="muted">Hours (2018): {bank.openingHours}</p>}
+          {bank.approximate && <p className="tag amber">Approximate location: may be much further away. Call for directions</p>}
+          {bank.category && <p className="muted">{bank.category}</p>}
+          {isOld(bank.reportedAt)
+            ? <p className="tag amber">Stock reported {ago(bank.reportedAt)}: may have changed</p>
+            : <p className="tag fresh">Stock reported {ago(bank.reportedAt)}</p>}
           <p>Phone: {bank.phone}{bank.helpline && bank.helpline !== bank.phone && ` · Helpline: ${bank.helpline}`}</p>
           {tel && <a className="button call" href={`tel:${tel}`}>Call blood bank</a>}
           <BankLinks bank={bank} share={`${bank.name}, ${bank.city}. Phone ${bank.phone}. Call to confirm blood is available.`} />
           {bank.options.map((option) => (
             <div key={option.stockId} className="option">
-              <span><b className="group">{option.bloodGroup}</b> {plural(option.available)} available <small>(sample)</small></span>
-              <button type="button" className={isExact ? "primary" : "secondary"} onClick={() => setChosen({ bank, option })}>
-                Reserve {plural(search.units)}
-              </button>
+              <span><b className="group">{option.bloodGroup}</b> {plural(option.available)} reported</span>
+              {bank.accepts
+                ? <button type="button" className={isExact ? "primary" : "secondary"} onClick={() => setChosen({ bank, option })}>Reserve {plural(search.units)}</button>
+                : <span className="muted">Call to reserve</span>}
             </div>
           ))}
         </li>
@@ -186,6 +198,13 @@ export function BloodFinder({ userEmail, maxUnits, lockHours }: { userEmail: str
         <h1 ref={heading} tabIndex={-1}>{search.bloodGroup} {COMPONENT_LABELS[search.component].toLowerCase()}, {plural(search.units)}</h1>
         <p className="muted">Near {search.from.label}. Distances are straight-line, not by road.</p>
         <SafetyNotice emergency={emergency} />
+        <p className={search.result.source.current ? "info" : "warn"} role="status">
+          {search.result.source.current
+            ? `Stock from e-RaktKosh, checked ${ago(search.result.source.checkedAt!)}.`
+            : search.result.source.checkedAt
+              ? `e-RaktKosh is slow or not answering. Showing stock we last checked ${ago(search.result.source.checkedAt)}. Search again in a minute.`
+              : "e-RaktKosh is slow or not answering, so nearby stock may be missing. Search again in a minute."}
+        </p>
         {error && <p className="error" role="alert">{error}</p>}
         {widened && !none && (
           <p className="info" role="status">
@@ -195,7 +214,7 @@ export function BloodFinder({ userEmail, maxUnits, lockHours }: { userEmail: str
           </p>
         )}
         {none ? (
-          <p className="error" role="status">No blood bank in this data has {plural(search.units)} in stock. Call your hospital or nearest blood bank, or try fewer units.</p>
+          <p className="error" role="status">No blood bank has recently reported {plural(search.units)} in stock. Call your hospital or nearest blood bank, or try fewer units.</p>
         ) : (
           <>
             <div className="results">
@@ -227,8 +246,8 @@ export function BloodFinder({ userEmail, maxUnits, lockHours }: { userEmail: str
               <p><strong>{chosen.bank.name}</strong>, {chosen.bank.distanceKm.toFixed(1)} km away</p>
               {chosen.option.bloodGroup !== search.bloodGroup && <p className="tag amber">Different from the patient&apos;s group ({search.bloodGroup}). The blood bank must approve it.</p>}
               <p>Units are held for {lockHours[urgency]} hours. The patient&apos;s name and phone number are shared only with this blood bank.</p>
-              <p>We&apos;ll email updates to <strong>{userEmail}</strong>.</p>
-              <p><strong>This is a demo with sample stock.</strong> You must still call the blood bank.</p>
+              {userEmail && <p>We&apos;ll email updates to <strong>{userEmail}</strong>.</p>}
+              <p><strong>You must still call the blood bank to confirm.</strong></p>
               <button type="button" className="primary wide" disabled={busy} onClick={reserve}>{busy ? "Reserving…" : "Reserve now"}</button>
               <button type="button" className="secondary wide" disabled={busy} onClick={() => setChosen(null)}>Go back</button>
             </>
@@ -241,11 +260,11 @@ export function BloodFinder({ userEmail, maxUnits, lockHours }: { userEmail: str
   return (
     <>
       <section className="hero">
-        <h1>Find and reserve blood near you</h1>
-        <p>Search blood banks across India, hold the units, then call to confirm.</p>
+        <h1>Find blood near you</h1>
+        <p>See the stock blood banks across India have reported, then call to confirm.</p>
         <a className="button hero-call" href="tel:112">Emergency? Call 112</a>
       </section>
-      <p className="notice"><strong>Demo website:</strong> stock is sample data. In an emergency, contact your hospital first.</p>
+      <p className="notice"><strong>Demo website:</strong> stock comes from the government&apos;s e-RaktKosh portal and can be out of date. In an emergency, contact your hospital first.</p>
       <form onSubmit={submit}>
         <section className="panel" aria-labelledby="need-title">
         <h2 id="need-title">What do you need?</h2>
@@ -254,7 +273,7 @@ export function BloodFinder({ userEmail, maxUnits, lockHours }: { userEmail: str
           {(["EMERGENCY", "NORMAL"] as const).map((u) => (
             <label key={u} className={u.toLowerCase()}>
               <input type="radio" name="urgency" checked={urgency === u} onChange={() => setUrgency(u)} />
-              <span><b>{u === "EMERGENCY" ? "Emergency" : "Normal"}</b><small>Held for {lockHours[u]} hours</small></span>
+              <span><b>{u === "EMERGENCY" ? "Emergency" : "Normal"}</b><small>Reservations last {lockHours[u]} hours</small></span>
             </label>
           ))}
         </fieldset>

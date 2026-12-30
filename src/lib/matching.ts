@@ -6,7 +6,9 @@ import { boundingBox, distanceKm, type Point } from "./geo";
 export type StockOption = { stockId: number; bloodGroup: BloodGroup; available: number };
 export type BankResult = Point & {
   bankId: number; name: string; address: string; city: string; state: string; pincode: string | null; phone: string;
-  helpline: string | null; openingHours: string | null; approximate: boolean; distanceKm: number; options: StockOption[];
+  helpline: string | null; openingHours: string | null; approximate: boolean; category: string | null; reportedAt: Date | string;
+  /** Staff use this site, so units can be reserved here. Other blood banks can only be called. */
+  accepts: boolean; distanceKm: number; options: StockOption[];
 };
 export type SearchResult = {
   exact: BankResult[]; compatible: BankResult[];
@@ -49,6 +51,7 @@ export function rankCandidates(rows: Candidate[], from: Point, groups: BloodGrou
 
 export async function findBlood(db: Db, input: SearchInput, now = new Date()): Promise<SearchResult> {
   const groups = donorGroups(input.bloodGroup, input.component);
+  const oldest = new Date(now.getTime() - config.maxStockAgeDays * 86_400_000);
   const all: (number | null)[] = [...config.searchRadiiKm, null];
   const radii = all.filter((r) => r === null || r > (input.beyondKm ?? 0));
   for (const radiusKm of radii) {
@@ -57,12 +60,14 @@ export async function findBlood(db: Db, input: SearchInput, now = new Date()): P
       SELECT * FROM (
         SELECT b.id AS "bankId", b.name, b.address, b.city, b.state, b.pincode, b.phone, b.helpline, b."openingHours",
           b.latitude, b.longitude, b."locationSource" <> 'DIRECTORY' AS approximate,
+          b.category, b."stockReportedAt" AS "reportedAt", EXISTS (SELECT 1 FROM "StaffUser" u WHERE u."bloodBankId" = b.id) AS accepts,
           s.id AS "stockId", s."bloodGroup", s."unitsOnHand" - COALESCE((
             SELECT sum(r.units)::int FROM "Reservation" r WHERE r."stockId" = s.id
               AND (r.status = 'CONFIRMED' OR (r.status = 'PENDING' AND r."expiresAt" > ${now}::timestamptz))), 0) AS available
         FROM "Stock" s JOIN "BloodBank" b ON b.id = s."bloodBankId"
         WHERE s.component = ${input.component}::"Component" AND s."bloodGroup" = ANY(${groups}::text[])
           AND s."unitsOnHand" >= ${input.units}::int
+          AND b.live AND b."stockReportedAt" >= ${oldest}::timestamptz
           AND b.latitude BETWEEN ${box.minLat}::float8 AND ${box.maxLat}::float8
           AND b.longitude BETWEEN ${box.minLng}::float8 AND ${box.maxLng}::float8
       ) c WHERE available >= ${input.units}::int`;

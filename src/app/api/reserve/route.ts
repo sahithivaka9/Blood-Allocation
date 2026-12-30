@@ -7,7 +7,7 @@ import { reserveUnits } from "@/lib/reservations";
 import { reserveSchema } from "@/lib/validation";
 
 export const POST = post("reserve", 6, reserveSchema, async (input, user) => {
-  const { id, referenceCode } = await reserveUnits(getDb(), { ...input, userId: user.id });
+  const { id, referenceCode } = await reserveUnits(getDb(), { ...input, userId: user?.id });
   after(() => notify(getDb(), id));
   after(cleanUp);
   return { code: referenceCode };

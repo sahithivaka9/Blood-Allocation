@@ -16,7 +16,8 @@ beforeEach(async () => {
   await db.$executeRaw`TRUNCATE "BloodBank", "Stock", "Request", "Reservation", "StaffUser", "StockChange", "RateLimit" RESTART IDENTITY CASCADE`;
   bank = await db.bloodBank.create({
     data: { sourceId: "1", name: "Bank", address: "", city: "Pune", district: "", state: "Maharashtra", phone: "02012345678", latitude: 18.52, longitude: 73.85,
-      locationSource: "DIRECTORY", stock: { create: { bloodGroup: "O+", component: "PLASMA", unitsOnHand: 9 } } },
+      locationSource: "DIRECTORY", live: true, stockReportedAt: new Date("2026-01-01T00:00:00Z"), stock: { create: { bloodGroup: "O+", component: "PLASMA", unitsOnHand: 9 } },
+      staff: { create: { email: "bank@example.com", passwordHash: "" } } },
     include: { stock: true },
   });
 });

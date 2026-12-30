@@ -1,7 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { logIn, setPassword } from "@/lib/accounts";
-import { currentUser, endSession, requireUser, startSession } from "@/lib/auth";
+import { currentUser, endSession, requireAccount, startSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { emailEnabled, sendEmail, usesTestInbox } from "@/lib/email";
 import { createLoginCode } from "@/lib/login-codes";
@@ -70,7 +70,7 @@ export async function logOut() {
 }
 
 export async function deleteAccount() {
-  const user = await requireUser();
+  const user = await requireAccount();
   await getDb().user.deleteMany({ where: { id: user.id } });
   await endSession("user");
   redirect("/login");

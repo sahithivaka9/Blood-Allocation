@@ -78,7 +78,7 @@ describe("email updates", () => {
   async function setup(signedIn: boolean) {
     const bank = await db.bloodBank.create({
       data: { sourceId: "1", name: "Test Bank", address: "", city: "Pune", district: "", state: "", phone: "02012345678", latitude: 18.5, longitude: 73.8,
-        locationSource: "DIRECTORY", stock: { create: { bloodGroup: "O+", component: "RED_CELLS", unitsOnHand: 9 } } }, include: { stock: true },
+        locationSource: "DIRECTORY", live: true, stockReportedAt: new Date("2026-01-01T00:00:00Z"), stock: { create: { bloodGroup: "O+", component: "RED_CELLS", unitsOnHand: 9 } } }, include: { stock: true },
     });
     const user = signedIn ? await db.user.create({ data: { email } }) : null;
     const staff = await db.staffUser.create({ data: { email: "s@example.com", passwordHash: "", bloodBankId: bank.id } });
@@ -130,7 +130,7 @@ describe("email updates", () => {
     for (const status of ["PENDING", "CONFIRMED", "COMPLETED", "CANCELLED", "RELEASED", "EXPIRED"] as const) {
       const m = updateMessage({ status, referenceCode: "ABCDE-23456", units: 1, bloodGroup: "O+", component: "PLASMA", bankName: "B", bankPhone: "1", expiresAt: now }, "https://x.test");
       expect(m.text).toContain("https://x.test/r/ABCDE-23456");
-      expect(m.text).toContain("sample stock");
+      expect(m.text).toContain("demo website");
     }
   });
 });

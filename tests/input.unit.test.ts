@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createToken, readToken } from "@/lib/auth";
-import { cleanBanks, cleanStock, type Row } from "@/lib/import-clean";
+import { cleanBanks, type Row } from "@/lib/import-clean";
 import { firstPhone, indianMobile } from "@/lib/phone";
 import { reserveSchema } from "@/lib/validation";
 
@@ -31,12 +31,6 @@ describe("import cleaning", () => {
       row(6, { latitude: "21.7", longitude: "21.7" }), row(7, { latitude: "28.6", longitude: "77.2" })]);
     expect(banks.slice(4).map((b) => [b.latitude, b.longitude, b.locationSource])).toEqual(Array(3).fill([8.89, 76.61, "ESTIMATED_PIN"]));
     expect(banks[0].locationSource).toBe("DIRECTORY");
-  });
-  it("skips invalid stock", () => {
-    const s = (extra: Row): Row => ({ source_id: "1", blood_group: "O+", component: "PLASMA", units: "3", ...extra });
-    const { stock, issues } = cleanStock([s({}), s({}), s({ units: "-1", blood_group: "A+" }), s({ blood_group: "C+" }), s({ source_id: "9" })], new Set(["1"]));
-    expect(stock).toHaveLength(1);
-    expect(issues).toHaveLength(4);
   });
 });
 

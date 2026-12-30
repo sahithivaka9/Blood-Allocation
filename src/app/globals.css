@@ -90,3 +90,4 @@ details { margin-top: 2rem; } summary { cursor: pointer; color: var(--muted); pa
 .narrow { max-width: 30rem; margin: 0 auto; }
 .staff-entry { display: flex; justify-content: space-between; gap: 1rem; text-decoration: none; background: var(--navy); color: #fff; } .staff-entry:hover { background: #1b4654; }
 .staff-badge { background: #fff; color: var(--navy); border-radius: 99px; padding: 0 .6rem; font-size: .85rem; }
+.tag.fresh { background: var(--mint); color: var(--teal-dark); }

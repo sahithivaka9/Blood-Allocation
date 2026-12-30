@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireUser } from "@/lib/auth";
+import { requireAccount } from "@/lib/auth";
 import { COMPONENT_LABELS } from "@/lib/compatibility";
 import { getDb } from "@/lib/db";
 import { formatIndia } from "@/lib/format";
@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "My requests", robots: { index: false
 const LABELS = { PENDING: "Waiting", CONFIRMED: "Confirmed", COMPLETED: "Completed", CANCELLED: "Cancelled", RELEASED: "Released", EXPIRED: "Expired" };
 
 export default async function AccountPage() {
-  const user = await requireUser();
+  const user = await requireAccount();
   const reservations = await getDb().reservation.findMany({
     where: { request: { userId: user.id } }, orderBy: { createdAt: "desc" }, take: 50,
     include: { stock: { include: { bloodBank: { select: { name: true, city: true } } } } },

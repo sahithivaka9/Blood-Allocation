@@ -45,7 +45,7 @@ export default async function ReservationPage({ params }: { params: Promise<{ co
   });
   if (!r) notFound();
   after(cleanUp);
-  const canCancel = r.request.userId === null || r.request.userId === user.id;
+  const canCancel = r.request.userId === null || r.request.userId === user?.id;
   const status = effectiveStatus(r);
   const bank = r.stock.bloodBank;
   const tel = firstPhone(bank.phone);
@@ -69,17 +69,17 @@ export default async function ReservationPage({ params }: { params: Promise<{ co
         <p><b className="group">{r.stock.bloodGroup}</b> {COMPONENT_LABELS[r.stock.component]}, {r.units} unit{r.units === 1 ? "" : "s"}</p>
         <h2>{bank.name}</h2>
         <p>{[bank.address, bank.city, bank.state, bank.pincode].filter(Boolean).join(", ")}</p>
-        {bank.locationSource !== "DIRECTORY" && <p className="tag amber">Approximate location: call for directions</p>}
+        {bank.locationSource !== "DIRECTORY" && <p className="tag amber">Approximate location: may be much further away. Call for directions</p>}
         <p>Phone: {bank.phone}</p>
         {tel && <a className="button call big" href={`tel:${tel}`}>Call blood bank now</a>}
         <BankLinks bank={{ ...bank, approximate: bank.locationSource !== "DIRECTORY" }}
           share={`Blood reservation ${r.referenceCode}: ${r.units} unit(s) of ${r.stock.bloodGroup} ${COMPONENT_LABELS[r.stock.component].toLowerCase()} at ${bank.name}, phone ${bank.phone}. Call to confirm.`} sharePage />
       </section>
       {active && (r.request.userId === null
-        ? <FollowButton code={r.referenceCode} email={user.email} />
-        : r.request.userId === user.id && <p className="info">We email updates to <strong>{user.email}</strong>.</p>)}
+        ? user && <FollowButton code={r.referenceCode} email={user.email} />
+        : r.request.userId === user?.id && <p className="info">We email updates to <strong>{user.email}</strong>.</p>)}
       {active && canCancel && <CancelButton code={r.referenceCode} />}
-      <p className="muted">Save the code. Logged-in people with the code can see this page, but {r.request.userId === null ? "anyone with it can also cancel" : "only the person who reserved can cancel"}.</p>
+      <p className="muted">Save the code. Anyone with the code can see this page, but {r.request.userId === null ? "anyone with it can also cancel" : "only the person who reserved can cancel"}.</p>
     </>
   );
 }

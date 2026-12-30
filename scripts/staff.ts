@@ -14,8 +14,8 @@ async function main() {
   try {
     if (command === "find" && args.length) {
       const contains = { contains: args.join(" "), mode: "insensitive" as const };
-      const banks = await db.bloodBank.findMany({ where: { OR: [{ name: contains }, { city: contains }] }, take: 30, orderBy: { name: "asc" } });
-      for (const b of banks) console.log(`${b.sourceId.padStart(5)}  ${b.name} (${b.city}, ${b.state})`);
+      const banks = await db.bloodBank.findMany({ where: { live: true, OR: [{ name: contains }, { city: contains }] }, take: 30, orderBy: { name: "asc" } });
+      for (const b of banks) console.log(`${b.sourceId.padEnd(12)}  ${b.name} (${b.city}, ${b.state})`);
       if (!banks.length) console.log("No blood banks found.");
     } else if (command === "create" && args.length === 2) {
       const email = z.email("Not a valid email address").parse(args[1]).toLowerCase();

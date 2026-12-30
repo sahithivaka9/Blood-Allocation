@@ -19,8 +19,9 @@
     "test": "vitest run",
     "postinstall": "prisma generate",
     "staff:hosted": "tsx --env-file=.env.hosted scripts/staff.ts",
-    "build:hosted": "prisma migrate deploy && tsx scripts/import.ts && next build",
-    "email:test": "tsx scripts/email-test.ts"
+    "build:hosted": "prisma migrate deploy && tsx scripts/import.ts && tsx scripts/sync.ts && next build",
+    "email:test": "tsx scripts/email-test.ts",
+    "data:sync": "tsx scripts/sync.ts"
   },
   "dependencies": {
     "@fontsource-variable/figtree": "^6.0.0",

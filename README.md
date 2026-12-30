@@ -1,9 +1,9 @@
 # Blood Finder India (demo)
 
-A demo website to find nearby blood banks in India and reserve blood.
+A demo website to find blood at nearby blood banks in India, using the stock they report to the government's [e-RaktKosh](https://eraktkosh.mohfw.gov.in) portal.
 
-> **Stock is invented sample data.** Blood bank details come from a 2018 government directory and may be out of date.
-> Do not rely on this site for real medical needs. In an emergency, contact your hospital or call 112.
+> **Always call the blood bank.** Stock is what each blood bank last reported. It can be hours or days old, wrong or already used.
+> This site is not run by, or connected to, the government. Do not rely on this site for real medical needs. In an emergency, contact your hospital or call 112.
 
 ## Setup on Windows
 
@@ -31,10 +31,12 @@ npm run setup:env
 npm run db:start
 npm run db:migrate
 npm run data:import
+npm run data:sync
 ```
 
 `setup:env` creates a private `.env` file with random passwords. Never share or commit it.
-`data:import` lists how many rows were skipped and why. Full details go to `data/import-report.csv`.
+`data:import` loads cities and PIN codes, and lists how many rows were skipped and why. Full details go to `data/import-report.csv`.
+`data:sync` copies current blood banks and stock from e-RaktKosh. It usually takes about a minute. If some states fail, run it again later.
 
 ### 4. Start the website
 ```powershell
@@ -42,11 +44,13 @@ npm run build
 npm start
 ```
 
-Open <http://localhost:3000> and choose **Create an account**. Emails sent by the site on this computer, including the account code, appear in a test inbox at <http://localhost:8025>. They are not really delivered.
+Open <http://localhost:3000>. No login is needed to search.
 
 Press `Ctrl+C` to stop. While changing the code, use `npm run dev` instead.
 
-### 5. Create a blood bank login
+### 5. Create a blood bank login (optional)
+Only blood banks with a staff login here can be reserved online. All others show "Call to reserve".
+
 ```powershell
 npm run staff find pune
 npm run staff create 1234 staff@example.com
@@ -64,16 +68,17 @@ npm install
 npm run setup:env
 npm run db:start
 npm run db:migrate
+npm run data:sync
 npm run build
 npm start
 ```
 `setup:env` keeps your existing settings and adds any new ones.
 
 ## Accounts and email updates
-- **Public:** everyone must log in before searching or reserving. To create an account, enter an email, then the code sent to it and a password. "Forgot password" works the same way.
+- **Public:** login is switched off while the site is being built. Anyone with a reservation code can view and cancel that reservation. Set `REQUIRE_LOGIN=true` to make everyone log in first. Accounts need working email, because a code is sent to confirm the address.
 - **Staff:** a separate login at `/staff/login`. Accounts are made with `npm run staff create`. Public accounts do not work there, and staff accounts do not work on the public side.
-- **Updates:** people get an email when a request is reserved, confirmed, completed, released, cancelled or expired. Only the person who reserved can cancel online.
-- **Emergencies:** the login page shows a "Call 112" button that needs no account.
+- **Updates:** with an account, people get an email when a request is reserved, confirmed, completed, released, cancelled or expired. A reservation made with an account can only be cancelled by that account.
+- **Test inbox:** on this computer, emails go to <http://localhost:8025> and are not really delivered until you set up real email below.
 - **Expired requests:** units return to stock on time. The email about it goes out the next time anyone uses the site, so it can be late on a quiet site.
 
 ### Send real email
@@ -94,7 +99,7 @@ Then check it with a real address and restart the site:
 npm run email:test you@gmail.com
 ```
 
-**The online site needs these settings.** Without them nobody can create an account or reset a password.
+**Set these before using `REQUIRE_LOGIN=true` online.** Without them nobody can create an account or reset a password.
 
 Text messages are not included. In India they need a paid SMS provider and DLT sender registration.
 
@@ -109,8 +114,8 @@ Both have free plans. Vercel's free plan is for personal, non-commercial use onl
 3. Press **Deploy**. This first try fails because there is no database yet. That is expected.
 4. In the project, open **Storage**, create a **Neon** Postgres database and connect it to the project. Choose the **Singapore** region if offered. If you choose another, change `regions` in `vercel.json` to the [Vercel region](https://vercel.com/docs/regions) nearest to it.
 5. In **Settings > Environment Variables**, check that `DATABASE_URL` and `DATABASE_URL_UNPOOLED` are there. If the second is missing, add it with Neon's direct (unpooled) connection string.
-6. Also add the email settings from "Send real email" above. Accounts do not work without them.
-7. Open **Deployments** and redeploy the latest one. It creates the tables, imports the data and builds the site.
+6. If you want accounts, also add `REQUIRE_LOGIN=true` and the email settings from "Send real email" above.
+7. Open **Deployments** and redeploy the latest one. It creates the tables, copies the data and builds the site.
 8. Open the `https://` address Vercel gives you. "Use my location" works there on phones.
 
 To create staff logins for the online site, make a file named `.env.hosted` in the project folder with one line, using the value from Vercel:
@@ -137,6 +142,7 @@ npm test
 The database must be running. Tests use a separate database (`bloodbank_test`), so your data is safe. They cover:
 - blood compatibility, for all 64 donor and patient pairs
 - distance sorting and widening the search
+- reading e-RaktKosh data, refreshing it, and what happens when it does not answer
 - lock expiry, cancelling, confirming and completing
 - two people requesting the last units at the same moment
 - accounts, passwords and email codes (single use, expiry, guessing limits), and email updates
@@ -148,6 +154,9 @@ Change these in `.env`, then restart the website.
 
 | Setting | Default | Meaning |
 |---|---|---|
+| `REQUIRE_LOGIN` | false | Make the public log in first |
+| `LIVE_REFRESH_MINUTES` | 15 | Minutes before a state's stock is fetched again |
+| `MAX_STOCK_AGE_DAYS` | 3 | Hide stock not updated by the blood bank for this many days |
 | `LOCK_HOURS_EMERGENCY` | 2 | Hours an emergency reservation is held |
 | `LOCK_HOURS_NORMAL` | 24 | Hours a normal reservation is held |
 | `MAX_UNITS_PER_REQUEST` | 10 | Most units in one request |
@@ -157,21 +166,23 @@ Change these in `.env`, then restart the website.
 | `PLACE_LOOKUP_ONLINE` | true | Ask OpenStreetMap about places missing from the directory |
 
 ## How it works
-- **Matching:** exact blood group first, then compatible groups. Red cell rules apply only to red cells and whole blood. Platelets and plasma show the exact group only.
+- **Live stock:** a search refreshes the states around it from e-RaktKosh if our copy is over 15 minutes old. It waits 8 seconds at most, then shows the last copy and says how old it is.
+- **Reserving:** e-RaktKosh has no way to reserve. Units are held only at blood banks whose staff have a login here, and only on this site, so people must still call.
+- **Staff changes:** the newer of a staff change here and the blood bank's report to e-RaktKosh is used.
+- **Matching:** exact blood group first, then compatible groups. Red cell rules apply only to red cells and whole blood. Platelets, plasma and cryoprecipitate show the exact group only.
 - **Available units:** units on hand minus active reservations. Expired reservations stop counting at once, so no background job is needed.
 - **No double booking:** each reservation locks its stock row in a database transaction, then checks availability again.
 - **Confirming:** stops the timer. Units stay held until staff complete the request (which deducts them) or release it.
 - **Privacy:** the patient's name and phone are sent only when reserving, and only that blood bank's staff can see them. They are erased some time after the reservation ends (the check runs when people use the site). Place searches send OpenStreetMap only the place typed.
 
 ## Data
-- `data/blood_banks.csv`: the data.gov.in "Blood Bank Directory", from an [April 2018 copy](https://github.com/atmajitg/bloodbanks). Named officers' details were removed.
-- `data/sample_stock.csv`: invented by `data/prepare_data.py`.
+- **Blood banks and stock:** [e-RaktKosh](https://eraktkosh.mohfw.gov.in), Ministry of Health and Family Welfare, run by C-DAC. The site uses the same public search as the portal's own page. It is not a documented API, so it can change or stop without notice. Blood banks without a usable phone number are left out. Negative stock counts as none.
+- **Cities and PIN codes:** `data/blood_banks.csv`, from an [April 2018 copy](https://github.com/atmajitg/bloodbanks) of the data.gov.in "Blood Bank Directory". Named officers' details were removed.
 
-Importing again updates blood banks and keeps current stock. To put stock back to the sample values, run `npm run data:import reset-stock`.
-Missing or clearly wrong map positions are estimated from the same PIN code, city or district, and labelled "Approximate location".
+Missing or clearly wrong map positions are estimated from the same PIN code, city or district, and labelled "Approximate location". So are positions that several blood banks share, which are usually a city centre.
 
 ## Before any real use
-This is a demo. Real use would need live stock from blood banks, verified contact details, medical and legal review, and a privacy policy.
+This is a demo. Real use would need C-DAC's permission to use e-RaktKosh data (contact details are on the [portal](https://eraktkosh.mohfw.gov.in)), blood banks that agree to take reservations here, medical and legal review, and a privacy policy.
 
 ## Problems
 | Message | Fix |
