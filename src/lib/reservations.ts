@@ -1,14 +1,20 @@
 import { randomInt } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
-import type { ReservationStatus, Urgency } from "@/generated/prisma/enums";
+import type { ReservationStatus, StaffRole, Urgency } from "@/generated/prisma/enums";
 import { type BloodGroup, type ComponentType, donorGroups } from "./compatibility";
 import { config } from "./config";
 import type { Db } from "./db";
+import { STATUS_LABELS } from "./status";
 
 export type ReserveInput = {
   patientName: string; contactPhone: string; bloodGroup: BloodGroup; component: ComponentType;
-  units: number; urgency: Urgency; locationLabel: string; stockId: number; userId?: number;
+  units: number; urgency: Urgency; locationLabel: string; hospital?: string; stockId: number; userId?: number;
 };
+/** Who is acting. The authority covers every blood bank; everyone else only their own. */
+export type StaffScope = { id: number; role: StaffRole; bloodBankId: number | null };
+export const inScope = (staff: StaffScope): Prisma.ReservationWhereInput =>
+  staff.role === "AUTHORITY" ? {} : { stock: { bloodBankId: staff.bloodBankId ?? -1 } };
+
 type Tx = Prisma.TransactionClient;
 
 /** An expected problem whose message is safe to show to the user. */
@@ -54,7 +60,7 @@ export async function reserveUnits(db: Db, input: ReserveInput, now = new Date()
       where: { request: { contactPhone: input.contactPhone }, ...activeWhere(now) },
     });
     if (active >= config.maxActiveLocksPerPhone) {
-      throw new ReservationError(`This phone number already has ${active} active reservations. Cancel one first, or call the blood bank.`);
+      throw new ReservationError(`This phone number already has ${active} active requests. Cancel one first, or call the blood bank.`);
     }
 
     const stock = await lockStock(tx, input.stockId);
@@ -62,10 +68,15 @@ export async function reserveUnits(db: Db, input: ReserveInput, now = new Date()
       throw new ReservationError("That stock does not match this request. Please search again.");
     }
     if (stock.unitsOnHand - (await heldUnits(tx, stock.id, now)) < input.units) {
-      throw new ReservationError("Someone else has just reserved these units. Please choose another blood bank.");
+      throw new ReservationError("Someone else has just requested these units. Please choose another blood bank.");
     }
-    if (!(await tx.staffUser.count({ where: { bloodBankId: stock.bloodBankId } }))) {
-      throw new ReservationError("This blood bank doesn't take online reservations. Please call them.");
+    const oldest = new Date(now.getTime() - config.maxStockAgeDays * 86_400_000);
+    if (!(await tx.bloodBank.count({ where: { id: stock.bloodBankId, live: true, stockReportedAt: { gte: oldest } } }))) {
+      throw new ReservationError("This blood bank has no recent stock report. Please search again.");
+    }
+    // Never take a request that nobody can answer.
+    if (!(await tx.staffUser.count({ where: { OR: [{ role: "AUTHORITY" }, { bloodBankId: stock.bloodBankId }] } }))) {
+      throw new ReservationError("Online requests are not open for this blood bank. Please call them.");
     }
     const { stockId, userId, ...request } = input;
     return tx.reservation.create({
@@ -80,28 +91,31 @@ export async function reserveUnits(db: Db, input: ReserveInput, now = new Date()
 const TRANSITIONS = {
   confirm: { from: ["PENDING"], to: "CONFIRMED" },
   complete: { from: ["CONFIRMED"], to: "COMPLETED" },
-  release: { from: ["PENDING", "CONFIRMED"], to: "RELEASED" },
+  decline: { from: ["PENDING"], to: "DECLINED" },
+  release: { from: ["CONFIRMED"], to: "RELEASED" },
   cancel: { from: ["PENDING", "CONFIRMED"], to: "CANCELLED" },
 } as const;
-export type StaffAction = "confirm" | "complete" | "release";
+export type StaffAction = "confirm" | "decline" | "complete" | "release";
 
 async function transition(
-  db: Db, where: Prisma.ReservationWhereInput, action: keyof typeof TRANSITIONS, now: Date, staffId?: number,
+  db: Db, where: Prisma.ReservationWhereInput, action: keyof typeof TRANSITIONS, now: Date, staffId?: number, declineReason?: string,
 ): Promise<number> {
   return db.$transaction(async (tx) => {
     const found = await tx.reservation.findFirst({ where, select: { id: true, stockId: true } });
-    if (!found) throw new ReservationError("Reservation not found.");
+    if (!found) throw new ReservationError("Request not found.");
     await lockStock(tx, found.stockId);
     // Read again now that nothing else can change it.
     const r = await tx.reservation.findUniqueOrThrow({ where: { id: found.id } });
     const { from, to } = TRANSITIONS[action];
     const status = effectiveStatus(r, now);
     if (!(from as readonly string[]).includes(status)) {
-      throw new ReservationError(`This reservation is ${status.toLowerCase()}, so it can't be changed that way.`);
+      throw new ReservationError(`This request is ${STATUS_LABELS[status].toLowerCase()}, so it can't be changed that way.`);
     }
     // Matching the old status too means a simultaneous expiry cannot be overwritten.
-    const { count } = await tx.reservation.updateMany({ where: { id: r.id, status: r.status }, data: { status: to } });
-    if (!count) throw new ReservationError("This reservation has just changed. Please check it again.");
+    const { count } = await tx.reservation.updateMany({ where: { id: r.id, status: r.status }, data: {
+      status: to, ...(action === "confirm" || action === "decline" ? { decidedById: staffId, decidedAt: now, declineReason } : {}),
+    } });
+    if (!count) throw new ReservationError("This request has just changed. Please check it again.");
     if (action === "complete") {
       await tx.stock.update({ where: { id: r.stockId }, data: { unitsOnHand: { decrement: r.units }, staffUpdatedAt: now } });
       await tx.stockChange.create({ data: { stockId: r.stockId, staffId: staffId!, change: -r.units, reason: `Completed ${r.referenceCode}` } });
@@ -114,10 +128,10 @@ async function transition(
 export const cancelByCode = (db: Db, referenceCode: string, userId: number | null, now = new Date()) =>
   transition(db, { referenceCode, request: { OR: [{ userId: null }, ...(userId ? [{ userId }] : [])] } }, "cancel", now);
 
-/** The blood bank is part of the lookup, so staff can never touch another bank's requests. */
+/** The scope is part of the lookup, so blood bank staff can never touch another bank's requests. */
 export const staffAction = (
-  db: Db, staff: { id: number; bloodBankId: number }, reservationId: number, action: StaffAction, now = new Date(),
-) => transition(db, { id: reservationId, stock: { bloodBankId: staff.bloodBankId } }, action, now, staff.id);
+  db: Db, staff: StaffScope, reservationId: number, action: StaffAction, now = new Date(), declineReason?: string,
+) => transition(db, { AND: [{ id: reservationId }, inScope(staff)] }, action, now, staff.id, declineReason);
 
 export async function setStock(
   db: Db, staff: { id: number; bloodBankId: number },
@@ -134,7 +148,7 @@ export async function setStock(
     }
     const held = await heldUnits(tx, row.id, now);
     if (input.units < held) {
-      throw new ReservationError(`${held} units are reserved. Release a request before going below that.`);
+      throw new ReservationError(`${held} units are reserved. Decline or release a request before going below that.`);
     }
     if (input.units === stock.unitsOnHand) return;
     await tx.stock.update({ where: { id: row.id }, data: { unitsOnHand: input.units, staffUpdatedAt: now } });

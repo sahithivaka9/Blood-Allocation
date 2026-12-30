@@ -1,7 +1,8 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { type FormState, login, updateRequest, updateStock } from "@/app/staff/actions";
+import { DECLINE_REASONS } from "@/lib/decline-reasons";
 
 const none: FormState = {};
 
@@ -25,18 +26,43 @@ export function LoginForm() {
   );
 }
 
-export function RequestActions({ id, confirmed }: { id: number; confirmed: boolean }) {
+export function RequestActions({ id, accepted, authority }: { id: number; accepted: boolean; authority: boolean }) {
   const [state, action, pending] = useStaffAction(updateRequest);
-  return (
+  const [declining, setDeclining] = useState(false);
+  const error = state.error && <p className="error" role="alert">{state.error}</p>;
+  if (accepted) {
+    return (
+      <form action={action}>
+        <input type="hidden" name="id" value={id} />
+        <div className="row">
+          <button className="primary" name="action" value="complete" disabled={pending}>Blood handed over</button>
+          <button className="secondary" name="action" value="release" disabled={pending}>Release units</button>
+        </div>
+        {error}
+      </form>
+    );
+  }
+  return declining ? (
     <form action={action}>
       <input type="hidden" name="id" value={id} />
+      <label>Reason (the person who asked will see this)
+        <select name="reason" required defaultValue=""><option value="" disabled>Choose a reason</option>{DECLINE_REASONS.map((r) => <option key={r}>{r}</option>)}</select>
+      </label>
       <div className="row">
-        {confirmed
-          ? <button className="primary" name="action" value="complete" disabled={pending}>Complete</button>
-          : <button className="primary" name="action" value="confirm" disabled={pending}>Confirm</button>}
-        <button className="secondary" name="action" value="release" disabled={pending}>Release units</button>
+        <button className="urgent" name="action" value="decline" disabled={pending}>Decline request</button>
+        <button type="button" className="secondary" onClick={() => setDeclining(false)}>Go back</button>
       </div>
-      {state.error && <p className="error" role="alert">{state.error}</p>}
+      {error}
+    </form>
+  ) : (
+    <form action={action}>
+      <input type="hidden" name="id" value={id} />
+      {authority && <label className="check"><input type="checkbox" name="agreed" required /> I called the blood bank and they agreed to keep these units</label>}
+      <div className="row">
+        <button className="primary" name="action" value="confirm" disabled={pending}>Accept</button>
+        <button type="button" className="secondary" onClick={() => setDeclining(true)}>Decline</button>
+      </div>
+      {error}
     </form>
   );
 }

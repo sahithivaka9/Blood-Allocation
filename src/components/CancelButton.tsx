@@ -23,7 +23,7 @@ export function CancelButton({ code }: { code: string }) {
           <button type="button" className="primary" disabled={busy} onClick={cancel}>Yes, cancel it</button>
           <button type="button" className="secondary" disabled={busy} onClick={() => setAsking(false)}>Keep it</button>
         </div>
-      ) : <button type="button" className="secondary wide" onClick={() => setAsking(true)}>Cancel reservation</button>}
+      ) : <button type="button" className="secondary wide" onClick={() => setAsking(true)}>Cancel request</button>}
     </div>
   );
 }

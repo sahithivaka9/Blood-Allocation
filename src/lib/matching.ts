@@ -7,7 +7,7 @@ export type StockOption = { stockId: number; bloodGroup: BloodGroup; available: 
 export type BankResult = Point & {
   bankId: number; name: string; address: string; city: string; state: string; pincode: string | null; phone: string;
   helpline: string | null; openingHours: string | null; approximate: boolean; category: string | null; reportedAt: Date | string;
-  /** Staff use this site, so units can be reserved here. Other blood banks can only be called. */
+  /** Someone (the authority or the blood bank's staff) can answer an online request. Otherwise people must call. */
   accepts: boolean; distanceKm: number; options: StockOption[];
 };
 export type SearchResult = {
@@ -60,7 +60,7 @@ export async function findBlood(db: Db, input: SearchInput, now = new Date()): P
       SELECT * FROM (
         SELECT b.id AS "bankId", b.name, b.address, b.city, b.state, b.pincode, b.phone, b.helpline, b."openingHours",
           b.latitude, b.longitude, b."locationSource" <> 'DIRECTORY' AS approximate,
-          b.category, b."stockReportedAt" AS "reportedAt", EXISTS (SELECT 1 FROM "StaffUser" u WHERE u."bloodBankId" = b.id) AS accepts,
+          b.category, b."stockReportedAt" AS "reportedAt", EXISTS (SELECT 1 FROM "StaffUser" u WHERE u."bloodBankId" = b.id OR u.role = 'AUTHORITY') AS accepts,
           s.id AS "stockId", s."bloodGroup", s."unitsOnHand" - COALESCE((
             SELECT sum(r.units)::int FROM "Reservation" r WHERE r."stockId" = s.id
               AND (r.status = 'CONFIRMED' OR (r.status = 'PENDING' AND r."expiresAt" > ${now}::timestamptz))), 0) AS available

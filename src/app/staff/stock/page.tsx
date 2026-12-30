@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { StockForm } from "@/components/StaffForms";
 import { StaffNav } from "@/components/StaffNav";
-import { requireStaff } from "@/lib/auth";
+import { requireBankStaff } from "@/lib/auth";
 import { BLOOD_GROUPS, COMPONENT_LABELS, COMPONENTS } from "@/lib/compatibility";
 import { getDb } from "@/lib/db";
 import { activeWhere } from "@/lib/reservations";
@@ -9,14 +9,14 @@ import { activeWhere } from "@/lib/reservations";
 export const metadata: Metadata = { title: "Stock", robots: { index: false } };
 
 export default async function StockPage() {
-  const staff = await requireStaff();
+  const staff = await requireBankStaff();
   const rows = await getDb().stock.findMany({
     where: { bloodBankId: staff.bloodBankId },
     include: { reservations: { where: activeWhere(new Date()), select: { units: true } } },
   });
   return (
     <>
-      <StaffNav bank={`${staff.bloodBank.name}, ${staff.bloodBank.city}`} />
+      <StaffNav bank={staff.bloodBank} />
       <h1>Stock</h1>
       <p className="muted">Enter all units you physically have, including reserved ones. If your blood bank sends a newer report to e-RaktKosh, that replaces the numbers here.</p>
       {COMPONENTS.map((component) => (

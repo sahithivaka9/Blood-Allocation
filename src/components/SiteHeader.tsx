@@ -3,7 +3,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 export function SiteHeader({ loggedIn, loginRequired }: { loggedIn: boolean; loginRequired: boolean }) {
-  const staff = usePathname().startsWith("/staff");
+  const path = usePathname();
+  const staff = path.startsWith("/staff");
   return (
     <>
       <Link href={staff ? "/staff" : "/"} className="brand">
@@ -11,7 +12,11 @@ export function SiteHeader({ loggedIn, loginRequired }: { loggedIn: boolean; log
         Blood Finder{staff && <span className="staff-badge">Staff</span>}
       </Link>
       {!staff && (loggedIn || !loginRequired) && (
-        <nav aria-label="Main"><Link href="/r">Find code</Link>{loggedIn ? <Link href="/account">My requests</Link> : <Link href="/staff">Staff</Link>}</nav>
+        <nav aria-label="Main">
+          <Link href="/" className="wide-only" aria-current={path === "/" ? "page" : undefined}>Find blood</Link>
+          <Link href="/r" aria-current={path === "/r" ? "page" : undefined}>My requests</Link>
+          {loggedIn ? <Link href="/account" aria-current={path === "/account" ? "page" : undefined}>Account</Link> : <Link href="/staff">Staff</Link>}
+        </nav>
       )}
     </>
   );

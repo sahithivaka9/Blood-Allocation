@@ -18,7 +18,7 @@ export function FindReservation() {
         <input required maxLength={16} autoComplete="off" autoCapitalize="characters" spellCheck={false} placeholder="ABCDE-23456" value={code} onChange={(e) => { setCode(e.target.value); setError(""); }} />
       </label>
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="primary wide">Show reservation</button>
+      <button className="primary wide">Show request</button>
     </form>
   );
 }

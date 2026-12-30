@@ -65,8 +65,15 @@ export async function requireAccount() {
 export async function requireStaff() {
   const session = readToken("staff", (await cookies()).get(SESSIONS.staff.cookie)?.value);
   const staff = session && (await getDb().staffUser.findUnique({
-    where: { id: session.id }, select: { id: true, email: true, bloodBankId: true, bloodBank: { select: { name: true, city: true } } },
+    where: { id: session.id }, select: { id: true, email: true, role: true, bloodBankId: true, bloodBank: { select: { name: true, city: true } } },
   }));
   if (!staff) redirect("/staff/login");
   return staff;
+}
+
+/** Pages about one blood bank's own stock. The authority has none, so it goes back to the requests. */
+export async function requireBankStaff() {
+  const staff = await requireStaff();
+  if (staff.bloodBankId === null) redirect("/staff");
+  return { ...staff, bloodBankId: staff.bloodBankId };
 }

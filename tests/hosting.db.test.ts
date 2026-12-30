@@ -53,8 +53,9 @@ describe("staff history", () => {
     const r = await book("9000000003");
     await book("9000000004");
     await cancelByCode(db, r.referenceCode, null, now);
-    expect((await pastRequests(db, bank.id, now)).map((p) => p.id)).toEqual([r.id]);
-    expect(await pastRequests(db, bank.id + 1, now)).toEqual([]);
+    const staff = (bloodBankId: number) => ({ id: 1, role: "BANK" as const, bloodBankId });
+    expect((await pastRequests(db, staff(bank.id), now)).map((p) => p.id)).toEqual([r.id]);
+    expect(await pastRequests(db, staff(bank.id + 1), now)).toEqual([]);
   });
 });
 

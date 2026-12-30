@@ -7,10 +7,10 @@ export const metadata: Metadata = { title: "Staff login", robots: { index: false
 export default function LoginPage() {
   return (
     <div className="narrow">
-      <h1>Blood bank staff login</h1>
-      <p>For blood bank staff only. Use the login given to your blood bank.</p>
+      <h1>Staff and authority login</h1>
+      <p>For blood bank staff and the authority that reviews requests. Use the login you were given.</p>
       <section className="panel"><LoginForm /></section>
-      <p className="muted">Looking for blood? <Link href="/login">Go to the public login</Link></p>
+      <p className="muted">Looking for blood? <Link href="/">Search here</Link></p>
     </div>
   );
 }

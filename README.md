@@ -48,16 +48,24 @@ Open <http://localhost:3000>. No login is needed to search.
 
 Press `Ctrl+C` to stop. While changing the code, use `npm run dev` instead.
 
-### 5. Create a blood bank login (optional)
-Only blood banks with a staff login here can be reserved online. All others show "Call to reserve".
+### 5. Create the authority login
+The authority answers requests for every blood bank. **Until it exists, results show "Call to reserve" instead of a request button.**
+
+```powershell
+npm run staff authority you@example.com
+```
+
+The password is shown once. Log in at <http://localhost:3000/staff>. Run it again with the same email to get a new password.
+This login can see patient names and phone numbers for all requests, so give it only to people you trust.
+
+A blood bank can also have its own login, which sees only its own requests and stock:
 
 ```powershell
 npm run staff find pune
-npm run staff create 1234 staff@example.com
+npm run staff create ERK-1234 staff@example.com
 ```
 
-Replace `1234` with an id from the first command. The password is shown once. Log in at <http://localhost:3000/staff>.
-Run `create` again with the same email to get a new password.
+Replace `ERK-1234` with an id from the first command.
 
 ### Next time
 Open Docker Desktop, then run `npm run db:start` and `npm start`.
@@ -75,9 +83,9 @@ npm start
 `setup:env` keeps your existing settings and adds any new ones.
 
 ## Accounts and email updates
-- **Public:** login is switched off while the site is being built. Anyone with a reservation code can view and cancel that reservation. Set `REQUIRE_LOGIN=true` to make everyone log in first. Accounts need working email, because a code is sent to confirm the address.
-- **Staff:** a separate login at `/staff/login`. Accounts are made with `npm run staff create`. Public accounts do not work there, and staff accounts do not work on the public side.
-- **Updates:** with an account, people get an email when a request is reserved, confirmed, completed, released, cancelled or expired. A reservation made with an account can only be cancelled by that account.
+- **Public:** login is switched off while the site is being built. Anyone with a request code can view and cancel that request. "My requests" remembers the codes on that device only. Set `REQUIRE_LOGIN=true` to make everyone log in first. Accounts need working email, because a code is sent to confirm the address.
+- **Authority and staff:** a separate login at `/staff/login`. Accounts are made with `npm run staff authority` or `npm run staff create`. Public accounts do not work there, and staff accounts do not work on the public side.
+- **Updates:** with an account, people get an email when a request is sent, accepted, declined, completed, released, cancelled or expired. A request made with an account can only be cancelled by that account.
 - **Test inbox:** on this computer, emails go to <http://localhost:8025> and are not really delivered until you set up real email below.
 - **Expired requests:** units return to stock on time. The email about it goes out the next time anyone uses the site, so it can be late on a quiet site.
 
@@ -118,11 +126,11 @@ Both have free plans. Vercel's free plan is for personal, non-commercial use onl
 7. Open **Deployments** and redeploy the latest one. It creates the tables, copies the data and builds the site.
 8. Open the `https://` address Vercel gives you. "Use my location" works there on phones.
 
-To create staff logins for the online site, make a file named `.env.hosted` in the project folder with one line, using the value from Vercel:
+To create the authority and staff logins for the online site, make a file named `.env.hosted` in the project folder with one line, using the value from Vercel:
 ```
 DATABASE_URL=postgresql://...
 ```
-Then run `npm run staff:hosted find pune` and `npm run staff:hosted create 1234 staff@example.com`.
+Then run `npm run staff:hosted authority you@example.com`.
 Never share or commit this file. Git already ignores it.
 
 After that, every push to `main` updates the site. Stock and reservations are kept.
@@ -143,7 +151,8 @@ The database must be running. Tests use a separate database (`bloodbank_test`), 
 - blood compatibility, for all 64 donor and patient pairs
 - distance sorting and widening the search
 - reading e-RaktKosh data, refreshing it, and what happens when it does not answer
-- lock expiry, cancelling, confirming and completing
+- request expiry, cancelling, accepting, declining and completing
+- the authority sees all requests, blood bank staff only their own
 - two people requesting the last units at the same moment
 - accounts, passwords and email codes (single use, expiry, guessing limits), and email updates
 - request limits, staff history and erasing old patient details
@@ -157,8 +166,8 @@ Change these in `.env`, then restart the website.
 | `REQUIRE_LOGIN` | false | Make the public log in first |
 | `LIVE_REFRESH_MINUTES` | 15 | Minutes before a state's stock is fetched again |
 | `MAX_STOCK_AGE_DAYS` | 3 | Hide stock not updated by the blood bank for this many days |
-| `LOCK_HOURS_EMERGENCY` | 2 | Hours an emergency reservation is held |
-| `LOCK_HOURS_NORMAL` | 24 | Hours a normal reservation is held |
+| `LOCK_HOURS_EMERGENCY` | 2 | Hours an emergency request waits for an answer |
+| `LOCK_HOURS_NORMAL` | 24 | Hours a normal request waits for an answer |
 | `MAX_UNITS_PER_REQUEST` | 10 | Most units in one request |
 | `MAX_ACTIVE_LOCKS_PER_PHONE` | 3 | Most active reservations per phone number |
 | `PATIENT_RETENTION_DAYS` | 30 | Days until patient details are erased after a reservation ends |
@@ -167,13 +176,13 @@ Change these in `.env`, then restart the website.
 
 ## How it works
 - **Live stock:** a search refreshes the states around it from e-RaktKosh if our copy is over 15 minutes old. It waits 8 seconds at most, then shows the last copy and says how old it is.
-- **Reserving:** e-RaktKosh has no way to reserve. Units are held only at blood banks whose staff have a login here, and only on this site, so people must still call.
+- **Requesting units:** a request keeps the units from other people on this site while it waits. The authority, or that blood bank's staff, accepts or declines it with a reason. e-RaktKosh has no way to reserve, so the authority must call the blood bank first and tick that they agreed.
 - **Staff changes:** the newer of a staff change here and the blood bank's report to e-RaktKosh is used.
 - **Matching:** exact blood group first, then compatible groups. Red cell rules apply only to red cells and whole blood. Platelets, plasma and cryoprecipitate show the exact group only.
 - **Available units:** units on hand minus active reservations. Expired reservations stop counting at once, so no background job is needed.
 - **No double booking:** each reservation locks its stock row in a database transaction, then checks availability again.
-- **Confirming:** stops the timer. Units stay held until staff complete the request (which deducts them) or release it.
-- **Privacy:** the patient's name and phone are sent only when reserving, and only that blood bank's staff can see them. They are erased some time after the reservation ends (the check runs when people use the site). Place searches send OpenStreetMap only the place typed.
+- **Accepting:** stops the timer. Units stay held until the blood is handed over (which deducts them) or released.
+- **Privacy:** the patient's name and phone are sent only when reserving, and only the authority and that blood bank's staff can see them. They are erased some time after the reservation ends (the check runs when people use the site). Place searches send OpenStreetMap only the place typed.
 
 ## Data
 - **Blood banks and stock:** [e-RaktKosh](https://eraktkosh.mohfw.gov.in), Ministry of Health and Family Welfare, run by C-DAC. The site uses the same public search as the portal's own page. It is not a documented API, so it can change or stop without notice. Blood banks without a usable phone number are left out. Negative stock counts as none.

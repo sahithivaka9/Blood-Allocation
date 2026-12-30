@@ -1,7 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
-import { endSession, requireStaff, startSession } from "@/lib/auth";
+import { endSession, requireBankStaff, requireStaff, startSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { notify } from "@/lib/notifications";
 import { passwordMatches } from "@/lib/accounts";
@@ -44,15 +44,18 @@ async function attempt(run: () => Promise<void>, ok: string): Promise<FormState>
 export async function updateRequest(_: FormState, form: FormData): Promise<FormState> {
   const staff = await requireStaff();
   const parsed = staffActionSchema.safeParse(Object.fromEntries(form));
-  if (!parsed.success) return { error: "That action is not valid." };
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  const { id: requestId, action, reason, agreed } = parsed.data;
+  // e-RaktKosh cannot hold units, so the authority must check with the blood bank before promising them.
+  if (action === "confirm" && staff.role === "AUTHORITY" && !agreed) return { error: "Call the blood bank first, then tick the box." };
   return attempt(async () => {
-    const id = await staffAction(getDb(), staff, parsed.data.id, parsed.data.action);
+    const id = await staffAction(getDb(), staff, requestId, action, new Date(), action === "decline" ? reason : undefined);
     after(() => notify(getDb(), id));
   }, "Saved");
 }
 
 export async function updateStock(_: FormState, form: FormData): Promise<FormState> {
-  const staff = await requireStaff();
+  const staff = await requireBankStaff();
   const parsed = stockSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: "Enter a whole number from 0 to 99999." };
   return attempt(() => setStock(getDb(), staff, parsed.data), "Saved");

@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { after } from "next/server";
+import { AutoRefresh } from "@/components/AutoRefresh";
 import { BankLinks } from "@/components/BankLinks";
 import { CancelButton } from "@/components/CancelButton";
 import { Countdown } from "@/components/Countdown";
@@ -14,21 +16,21 @@ import { formatIndia } from "@/lib/format";
 import { firstPhone } from "@/lib/phone";
 import { allow, clientIp } from "@/lib/rate-limit";
 import { effectiveStatus } from "@/lib/reservations";
+import { STATUS_LABELS } from "@/lib/status";
 import { cancelSchema } from "@/lib/validation";
 
-export const metadata: Metadata = { title: "Your reservation", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Your request", robots: { index: false, follow: false } };
 
-const STATUS = {
-  PENDING: "Units held. Waiting for the blood bank to confirm.",
-  CONFIRMED: "Confirmed by the blood bank.",
-  COMPLETED: "Completed.",
-  CANCELLED: "Cancelled. The units are back in stock.",
-  RELEASED: "Released by the blood bank. Please call them or search again.",
-  EXPIRED: "Expired. The units are back in stock.",
+const DETAIL = {
+  PENDING: "The units are kept from other requests on this website, but they are not promised until your request is accepted.",
+  CONFIRMED: "Your units are being kept for you. Call the blood bank before you travel, and take this code.",
+  COMPLETED: "The blood has been handed over.",
+  CANCELLED: "The units are available to others again.",
+  DECLINED: "Please call the blood bank, or search again.",
+  RELEASED: "The units are no longer kept for you. Please call the blood bank, or search again.",
+  EXPIRED: "Nobody accepted it in time, so the units are available to others again. Search again if you still need blood.",
 };
-
-const ENDED = { CANCELLED: "Cancelled", RELEASED: "Released", EXPIRED: "Expired" };
-const STEP = { PENDING: 0, CONFIRMED: 1, COMPLETED: 2, CANCELLED: 0, RELEASED: 0, EXPIRED: 0 };
+const STEP = { PENDING: 1, CONFIRMED: 2, COMPLETED: 3, CANCELLED: 1, DECLINED: 1, RELEASED: 1, EXPIRED: 1 };
 
 export default async function ReservationPage({ params }: { params: Promise<{ code: string }> }) {
   const parsed = cancelSchema.safeParse(await params);
@@ -39,7 +41,7 @@ export default async function ReservationPage({ params }: { params: Promise<{ co
   const r = await getDb().reservation.findUnique({
     where: { referenceCode: parsed.data.code },
     select: {
-      status: true, expiresAt: true, units: true, referenceCode: true, request: { select: { urgency: true, userId: true } },
+      status: true, expiresAt: true, declineReason: true, units: true, referenceCode: true, request: { select: { urgency: true, userId: true } },
       stock: { select: { bloodGroup: true, component: true, bloodBank: true } },
     },
   });
@@ -52,17 +54,20 @@ export default async function ReservationPage({ params }: { params: Promise<{ co
   const active = status === "PENDING" || status === "CONFIRMED";
   return (
     <>
-      <h1>Your reservation</h1>
-      <section className="ticket">
+      {active && <AutoRefresh seconds={20} />}
+      <h1>Your request</h1>
+      <section className={`ticket ${status.toLowerCase()}`}>
         <p>Reference code</p>
         <p className="code">{r.referenceCode}</p>
-        <p role="status"><strong>{STATUS[status]}</strong></p>
+        <p role="status"><span className={`pill big-pill ${status.toLowerCase()}`}>{STATUS_LABELS[status]}</span></p>
+        {status === "DECLINED" && r.declineReason && <p><strong>{r.declineReason}.</strong></p>}
+        <p>{DETAIL[status]}</p>
         <ol className="steps">
-          {["Reserved", "Confirmed", status === "PENDING" || status === "CONFIRMED" || status === "COMPLETED" ? "Completed" : ENDED[status]].map((label, i) => (
-            <li key={label} className={i <= STEP[status] ? "done" : ""}>{label}</li>
+          {["Sent", active || status === "COMPLETED" ? "Accepted" : STATUS_LABELS[status], "Handed over"].map((label, i) => (
+            <li key={label} className={i < STEP[status] ? "done" : ""}>{label}</li>
           ))}
         </ol>
-        {status === "PENDING" && <p>Held until <strong>{formatIndia(r.expiresAt)}</strong><br /><Countdown until={r.expiresAt.toISOString()} /></p>}
+        {status === "PENDING" && <p>An answer is due by <strong>{formatIndia(r.expiresAt)}</strong><br /><Countdown until={r.expiresAt.toISOString()} /></p>}
       </section>
       <SafetyNotice emergency={active && r.request.urgency === "EMERGENCY"} />
       <section className="card">
@@ -73,13 +78,14 @@ export default async function ReservationPage({ params }: { params: Promise<{ co
         <p>Phone: {bank.phone}</p>
         {tel && <a className="button call big" href={`tel:${tel}`}>Call blood bank now</a>}
         <BankLinks bank={{ ...bank, approximate: bank.locationSource !== "DIRECTORY" }}
-          share={`Blood reservation ${r.referenceCode}: ${r.units} unit(s) of ${r.stock.bloodGroup} ${COMPONENT_LABELS[r.stock.component].toLowerCase()} at ${bank.name}, phone ${bank.phone}. Call to confirm.`} sharePage />
+          share={`Blood request ${r.referenceCode}: ${r.units} unit(s) of ${r.stock.bloodGroup} ${COMPONENT_LABELS[r.stock.component].toLowerCase()} at ${bank.name}, phone ${bank.phone}. Call to confirm.`} sharePage />
       </section>
       {active && (r.request.userId === null
         ? user && <FollowButton code={r.referenceCode} email={user.email} />
         : r.request.userId === user?.id && <p className="info">We email updates to <strong>{user.email}</strong>.</p>)}
       {active && canCancel && <CancelButton code={r.referenceCode} />}
-      <p className="muted">Save the code. Anyone with the code can see this page, but {r.request.userId === null ? "anyone with it can also cancel" : "only the person who reserved can cancel"}.</p>
+      <p className="muted">Save the code. Anyone with the code can see this page, but {r.request.userId === null ? "anyone with it can also cancel" : "only the person who made the request can cancel"}. It never shows the patient&apos;s name or phone number.</p>
+      {!active && <Link className="button" href="/">Search again</Link>}
     </>
   );
 }

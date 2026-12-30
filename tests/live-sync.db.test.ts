@@ -29,13 +29,13 @@ describe("live stock", () => {
     expect((await search()).options[0].available).toBe(9);
     expect(await search(minutes(3 * 1440 + 60))).toBeUndefined();
   });
-  it("cannot be reserved unless the blood bank's staff use this site", async () => {
+  it("can be requested only when the authority or the blood bank can answer", async () => {
     await saveState(db, 28, report(4), now);
     const found = await search();
     const book = () => reserveUnits(db, { patientName: "Test", contactPhone: "9000000001", bloodGroup: "O+", component: "RED_CELLS", units: 3, urgency: "NORMAL", locationLabel: "x", stockId: found.options[0].stockId }, now);
     expect(found.accepts).toBe(false);
-    await expect(book()).rejects.toThrow("doesn't take online reservations");
-    await db.staffUser.create({ data: { email: "a@example.com", passwordHash: "", bloodBankId: found.bankId } });
+    await expect(book()).rejects.toThrow("not open for this blood bank");
+    await db.staffUser.create({ data: { email: "a@example.com", passwordHash: "", role: "AUTHORITY" } });
     expect((await search()).accepts).toBe(true);
     await book();
     expect((await search()).options[0].available).toBe(1);
@@ -47,7 +47,7 @@ describe("live stock", () => {
     await saveState(db, 28, report(4), now);
     const { bankId } = await search();
     const staff = await db.staffUser.create({ data: { email: "a@example.com", passwordHash: "", bloodBankId: bankId } });
-    await setStock(db, staff, { component: "RED_CELLS", bloodGroup: "O+", units: 7, previous: 4 }, now);
+    await setStock(db, { id: staff.id, bloodBankId: bankId }, { component: "RED_CELLS", bloodGroup: "O+", units: 7, previous: 4 }, now);
     await saveState(db, 28, report(4), minutes(20));
     expect((await search()).options[0].available).toBe(7);
     await saveState(db, 28, report(2, "2026-12-30 15:00:00", minutes(60)), minutes(60));

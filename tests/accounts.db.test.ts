@@ -78,7 +78,7 @@ describe("email updates", () => {
   async function setup(signedIn: boolean) {
     const bank = await db.bloodBank.create({
       data: { sourceId: "1", name: "Test Bank", address: "", city: "Pune", district: "", state: "", phone: "02012345678", latitude: 18.5, longitude: 73.8,
-        locationSource: "DIRECTORY", live: true, stockReportedAt: new Date("2026-01-01T00:00:00Z"), stock: { create: { bloodGroup: "O+", component: "RED_CELLS", unitsOnHand: 9 } } }, include: { stock: true },
+        locationSource: "DIRECTORY", live: true, stockReportedAt: now, stock: { create: { bloodGroup: "O+", component: "RED_CELLS", unitsOnHand: 9 } } }, include: { stock: true },
     });
     const user = signedIn ? await db.user.create({ data: { email } }) : null;
     const staff = await db.staffUser.create({ data: { email: "s@example.com", passwordHash: "", bloodBankId: bank.id } });
@@ -95,7 +95,7 @@ describe("email updates", () => {
     await notify(db, await staffAction(db, staff, first.id, "confirm", now), send);
     await notify(db, await staffAction(db, staff, first.id, "complete", now), send);
     await notify(db, await cancelByCode(db, (await book()).referenceCode, first.userId, now), send);
-    expect(mails.map((m) => m.subject.split(" (")[0])).toEqual(["Units reserved", "Confirmed by the blood bank", "Request completed", "Reservation cancelled"]);
+    expect(mails.map((m) => m.subject.split(" (")[0])).toEqual(["Request sent", "Request accepted", "Request completed", "Request cancelled"]);
     for (const m of mails) {
       expect(m.to).toBe(email);
       expect(m.subject + m.text).not.toMatch(/Secret Name|9000000009/);
@@ -117,7 +117,7 @@ describe("email updates", () => {
     const sweeps = await Promise.all([expireOverdue(db, minutes(120)), expireOverdue(db, minutes(120))]);
     expect(sweeps.flat()).toEqual([id]);
     await notify(db, id, send);
-    expect(mails[0].subject).toMatch(/^Reservation expired/);
+    expect(mails[0].subject).toMatch(/^Request expired/);
   });
   it("are not sent to guests, and a failed email does no harm", async () => {
     const guest = await setup(false);
@@ -127,7 +127,7 @@ describe("email updates", () => {
     expect(await notify(db, (await book()).id, async () => { throw new Error("mail server down"); })).toBe(false);
   });
   it("say what to do for every status", () => {
-    for (const status of ["PENDING", "CONFIRMED", "COMPLETED", "CANCELLED", "RELEASED", "EXPIRED"] as const) {
+    for (const status of ["PENDING", "CONFIRMED", "COMPLETED", "CANCELLED", "DECLINED", "RELEASED", "EXPIRED"] as const) {
       const m = updateMessage({ status, referenceCode: "ABCDE-23456", units: 1, bloodGroup: "O+", component: "PLASMA", bankName: "B", bankPhone: "1", expiresAt: now }, "https://x.test");
       expect(m.text).toContain("https://x.test/r/ABCDE-23456");
       expect(m.text).toContain("demo website");

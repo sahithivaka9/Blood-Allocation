@@ -2,15 +2,15 @@ import "dotenv/config";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createDb } from "@/lib/db";
 import { findBlood } from "@/lib/matching";
-import { cancelByCode, reserveUnits, ReservationError, setStock, staffAction } from "@/lib/reservations";
-import { activeRequests } from "@/lib/staff-queries";
+import { cancelByCode, reserveUnits, ReservationError, setStock, staffAction, type StaffScope } from "@/lib/reservations";
+import { activeRequests, pastRequests } from "@/lib/staff-queries";
 
 const db = createDb(process.env.TEST_DATABASE_URL);
 const now = new Date("2026-01-01T00:00:00Z");
 const later = (hours: number, ms = 0) => new Date(now.getTime() + hours * 3_600_000 + ms);
 const delhi = { latitude: 28.6, longitude: 77.2 };
 let stockId: number;
-let staff: { id: number; bloodBankId: number };
+let staff: StaffScope & { bloodBankId: number };
 let otherStaff: typeof staff;
 
 async function addBank(sourceId: string, latitude: number, unitsOnHand: number, bloodGroup = "O+") {
@@ -33,8 +33,9 @@ beforeEach(async () => {
   const bank = await addBank("near", 28.61, 5);
   const other = await addBank("other", 12, 0);
   stockId = bank.stock[0].id;
-  staff = await db.staffUser.create({ data: { email: "a@example.com", passwordHash: "", bloodBankId: bank.id } });
-  otherStaff = await db.staffUser.create({ data: { email: "b@example.com", passwordHash: "", bloodBankId: other.id } });
+  const login = async (email: string, bloodBankId: number) => ({ ...(await db.staffUser.create({ data: { email, passwordHash: "", bloodBankId } })), bloodBankId });
+  staff = await login("a@example.com", bank.id);
+  otherStaff = await login("b@example.com", other.id);
 });
 afterAll(() => db.$disconnect());
 
@@ -94,12 +95,12 @@ describe("blood bank staff", () => {
   it("see only their own requests, emergencies first", async () => {
     await book(1);
     await book(1, { urgency: "EMERGENCY" });
-    expect((await activeRequests(db, staff.bloodBankId, now)).map((r) => r.request.urgency)).toEqual(["EMERGENCY", "NORMAL"]);
-    expect(await activeRequests(db, otherStaff.bloodBankId, now)).toEqual([]);
+    expect((await activeRequests(db, staff, now)).map((r) => r.request.urgency)).toEqual(["EMERGENCY", "NORMAL"]);
+    expect(await activeRequests(db, otherStaff, now)).toEqual([]);
   });
   it("cannot change another blood bank's requests", async () => {
     const lock = await book(1);
-    for (const action of ["confirm", "release", "complete"] as const) {
+    for (const action of ["confirm", "decline", "release", "complete"] as const) {
       await expect(staffAction(db, otherStaff, lock.id, action, now)).rejects.toThrow("not found");
     }
   });
@@ -110,6 +111,38 @@ describe("blood bank staff", () => {
     await expect(setStock(db, staff, { ...input, units: 9, previous: 4 }, now)).rejects.toThrow("Stock changed");
     await setStock(db, staff, { ...input, units: 9 }, now);
     expect(await available()).toBe(6);
+  });
+});
+
+describe("the authority", () => {
+  const authority = () => db.staffUser.create({ data: { email: "authority@example.com", passwordHash: "", role: "AUTHORITY" } });
+  it("sees and accepts requests for every blood bank, and is recorded", async () => {
+    const lock = await book(2);
+    const boss = await authority();
+    expect(await activeRequests(db, boss, now)).toMatchObject([{ id: lock.id, stock: { bloodBank: { name: "near" } } }]);
+    await staffAction(db, boss, lock.id, "confirm", now);
+    expect(await db.reservation.findUnique({ where: { id: lock.id } })).toMatchObject({ status: "CONFIRMED", decidedById: boss.id, decidedAt: now });
+    await staffAction(db, boss, lock.id, "complete", now);
+    expect(await available()).toBe(3);
+  });
+  it("declining returns the units with a reason, and cannot be undone", async () => {
+    const lock = await book(5);
+    const boss = await authority();
+    await staffAction(db, boss, lock.id, "decline", now, "The blood bank could not be reached");
+    expect(await available()).toBe(5);
+    expect(await db.reservation.findUnique({ where: { id: lock.id } })).toMatchObject({ status: "DECLINED", declineReason: "The blood bank could not be reached" });
+    await expect(staffAction(db, boss, lock.id, "confirm", now)).rejects.toThrow("declined");
+    expect((await pastRequests(db, boss, now)).map((r) => r.id)).toEqual([lock.id]);
+  });
+  it("lets only one of two simultaneous decisions win", async () => {
+    const lock = await book(5);
+    const boss = await authority();
+    const results = await Promise.allSettled([staffAction(db, boss, lock.id, "confirm", now), staffAction(db, staff, lock.id, "decline", now)]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  });
+  it("must not belong to a blood bank, and other staff must", async () => {
+    await expect(db.staffUser.create({ data: { email: "x@example.com", passwordHash: "", role: "AUTHORITY", bloodBankId: staff.bloodBankId } })).rejects.toThrow();
+    await expect(db.staffUser.create({ data: { email: "y@example.com", passwordHash: "" } })).rejects.toThrow();
   });
 });
 

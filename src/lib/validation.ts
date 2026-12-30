@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { BLOOD_GROUPS, COMPONENTS } from "./compatibility";
 import { config } from "./config";
+import { DECLINE_REASONS } from "./decline-reasons";
 import { INDIA } from "./geo";
 import { indianMobile } from "./phone";
 
@@ -31,6 +32,8 @@ export const reserveSchema = z.object({
   }),
   urgency: z.enum(["EMERGENCY", "NORMAL"]),
   locationLabel: z.string().trim().min(1).max(120),
+  hospital: z.string().trim().max(120, "Hospital name is too long")
+    .regex(/^[\p{L}\p{M}\d\s.,'’&()/-]*$/u, "Use letters and numbers only in the hospital name").default(""),
   stockId: id,
 });
 
@@ -42,7 +45,9 @@ export const placeSchema = z.object({
     .refine((q) => !/^\d+$/.test(q) || /^[1-9]\d{5}$/.test(q), "A PIN code has 6 digits"),
 });
 
-export const cancelSchema = z.object({ code: z.string().regex(/^[2-9A-Z]{5}-[2-9A-Z]{5}$/) });
+const code = z.string().regex(/^[2-9A-Z]{5}-[2-9A-Z]{5}$/);
+export const cancelSchema = z.object({ code });
+export const statusSchema = z.object({ codes: z.array(code).max(10) });
 
 export const emailSchema = z.object({ email: z.string().trim().max(200).pipe(z.email()).transform((e) => e.toLowerCase()) });
 export const codeSchema = emailSchema.extend({ code: z.string().transform((c) => c.replace(/\s/g, "")).pipe(z.string().regex(/^\d{6}$/)) });
@@ -55,8 +60,9 @@ export const newPasswordSchema = codeSchema.extend({
 
 export const loginSchema = z.object({ email: z.email().max(200).toLowerCase(), password: z.string().min(1).max(72) });
 export const staffActionSchema = z.object({
-  id: z.coerce.number().pipe(id), action: z.enum(["confirm", "complete", "release"]),
-});
+  id: z.coerce.number().pipe(id), action: z.enum(["confirm", "decline", "complete", "release"]),
+  reason: z.enum(DECLINE_REASONS).optional(), agreed: z.literal("on").optional(),
+}).refine((v) => v.action !== "decline" || v.reason, "Choose a reason for declining.");
 const count = z.string().regex(/^\d{1,5}$/).transform(Number);
 export const stockSchema = z.object({
   component: z.enum(COMPONENTS), bloodGroup: z.enum(BLOOD_GROUPS), units: count, previous: count,

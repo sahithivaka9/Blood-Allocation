@@ -9,11 +9,11 @@ export async function erasePatientDetails(db: Db, now = new Date()): Promise<num
     where: {
       patientName: { not: "" },
       reservation: { OR: [
-        { status: { in: ["COMPLETED", "CANCELLED", "RELEASED", "EXPIRED"] }, updatedAt: { lt: before } },
+        { status: { in: ["COMPLETED", "CANCELLED", "DECLINED", "RELEASED", "EXPIRED"] }, updatedAt: { lt: before } },
         { status: "PENDING", expiresAt: { lt: before } },
       ] },
     },
-    data: { patientName: "", contactPhone: "", locationLabel: "" },
+    data: { patientName: "", contactPhone: "", locationLabel: "", hospital: "" },
   });
   return count;
 }

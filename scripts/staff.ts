@@ -1,6 +1,7 @@
 /**
  * npm run staff find <text>          list blood banks matching a name or city
  * npm run staff create <id> <email>  create a login, or give it a new password
+ * npm run staff authority <email>    create a login that reviews requests for every blood bank
  */
 import "dotenv/config";
 import { randomBytes } from "node:crypto";
@@ -22,11 +23,17 @@ async function main() {
       const bank = await db.bloodBank.findUnique({ where: { sourceId: args[0] } });
       if (!bank) throw new Error(`No blood bank has the id ${args[0]}. Use "npm run staff find <city>" to look it up.`);
       const password = randomBytes(12).toString("base64url");
-      const data = { bloodBankId: bank.id, passwordHash: await hash(password, 12) };
+      const data = { role: "BANK" as const, bloodBankId: bank.id, passwordHash: await hash(password, 12) };
       await db.staffUser.upsert({ where: { email }, create: { email, ...data }, update: data });
       console.log(`Blood bank: ${bank.name}, ${bank.city}\nEmail:      ${email}\nPassword:   ${password}\nSave the password now. It is not shown again.`);
+    } else if (command === "authority" && args.length === 1) {
+      const email = z.email("Not a valid email address").parse(args[0]).toLowerCase();
+      const password = randomBytes(12).toString("base64url");
+      const data = { role: "AUTHORITY" as const, bloodBankId: null, passwordHash: await hash(password, 12) };
+      await db.staffUser.upsert({ where: { email }, create: { email, ...data }, update: data });
+      console.log(`Authority: can see and answer requests for every blood bank, including patient names and phone numbers.\nEmail:     ${email}\nPassword:  ${password}\nSave the password now. It is not shown again.`);
     } else {
-      console.log("Use:\n  npm run staff find <name or city>\n  npm run staff create <blood bank id> <email>");
+      console.log("Use:\n  npm run staff find <name or city>\n  npm run staff create <blood bank id> <email>\n  npm run staff authority <email>");
     }
   } finally {
     await db.$disconnect();

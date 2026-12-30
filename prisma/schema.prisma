@@ -33,8 +33,15 @@ enum ReservationStatus {
   CONFIRMED
   COMPLETED
   CANCELLED
+  DECLINED
   RELEASED
   EXPIRED
+}
+
+/// BANK: one blood bank. AUTHORITY: reviews requests for every blood bank.
+enum StaffRole {
+  BANK
+  AUTHORITY
 }
 
 model BloodBank {
@@ -102,7 +109,7 @@ model LoginCode {
   expiresAt DateTime @db.Timestamptz(3)
 }
 
-/// Patient details. Only the chosen blood bank's staff may see these.
+/// Patient details. Only the chosen blood bank's staff and the authority may see these.
 model Request {
   id            Int          @id @default(autoincrement())
   patientName   String
@@ -112,6 +119,7 @@ model Request {
   units         Int
   urgency       Urgency
   locationLabel String
+  hospital      String       @default("")
   createdAt     DateTime     @default(now()) @db.Timestamptz(3)
   userId        Int?
   user          User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -129,8 +137,13 @@ model Reservation {
   units         Int
   status        ReservationStatus @default(PENDING)
   expiresAt     DateTime          @db.Timestamptz(3)
+  /// Who accepted or declined, when, and the reason shown for a decline.
+  decidedById   Int?
+  decidedAt     DateTime?         @db.Timestamptz(3)
+  declineReason String?
   createdAt     DateTime          @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime          @updatedAt @db.Timestamptz(3)
+  decidedBy     StaffUser?        @relation(fields: [decidedById], references: [id])
   request       Request           @relation(fields: [requestId], references: [id])
   stock         Stock             @relation(fields: [stockId], references: [id])
 
@@ -139,12 +152,15 @@ model Reservation {
 
 model StaffUser {
   id           Int           @id @default(autoincrement())
-  bloodBankId  Int
+  role         StaffRole     @default(BANK)
+  /// Empty only for the authority (also checked by the database).
+  bloodBankId  Int?
   email        String        @unique
   passwordHash String
   createdAt    DateTime      @default(now()) @db.Timestamptz(3)
-  bloodBank    BloodBank     @relation(fields: [bloodBankId], references: [id])
+  bloodBank    BloodBank?    @relation(fields: [bloodBankId], references: [id], onDelete: Restrict)
   changes      StockChange[]
+  decisions    Reservation[]
 }
 
 /// When each state was last copied from e-RaktKosh.
