@@ -13,7 +13,7 @@ import { type LiveResult, Results, type Search } from "./Results";
 
 const LocationPicker = dynamic(() => import("./LocationPicker"), { ssr: false, loading: () => <div className="map" /> });
 
-export function BloodFinder({ userEmail, maxUnits, lockHours, stats }: { stats: { banks: number; today: number }; userEmail: string | null; maxUnits: number; lockHours: { EMERGENCY: number; NORMAL: number } }) {
+export function BloodFinder({ userEmail, maxUnits, lockHours, callAfterMinutes, stats }: { stats: { banks: number; today: number }; userEmail: string | null; maxUnits: number; lockHours: { EMERGENCY: number; NORMAL: number }; callAfterMinutes: { EMERGENCY: number; NORMAL: number } }) {
   const router = useRouter();
   const [urgency, setUrgency] = useState<"EMERGENCY" | "NORMAL">("EMERGENCY");
   const [patientName, setPatientName] = useState("");
@@ -133,7 +133,7 @@ export function BloodFinder({ userEmail, maxUnits, lockHours, stats }: { stats: 
 
   const emergency = urgency === "EMERGENCY";
   if (search) {
-    return <Results search={search} emergency={emergency} holdHours={lockHours[urgency]} userEmail={userEmail} busy={busy} error={error}
+    return <Results search={search} emergency={emergency} holdHours={lockHours[urgency]} callAfter={callAfterMinutes[urgency]} userEmail={userEmail} busy={busy} error={error}
       onBack={() => { setSearch(null); setError(""); }} onWiden={widen} onRequest={request} />;
   }
 
@@ -155,7 +155,7 @@ export function BloodFinder({ userEmail, maxUnits, lockHours, stats }: { stats: 
       <ol className="how" aria-label="How it works">
         <li><b>Search</b><span>Choose the blood group and place.</span></li>
         <li><b>Request</b><span>Ask a blood bank for the units.</span></li>
-        <li><b>Get an answer</b><span>The authority accepts or declines.</span></li>
+        <li><b>Get an answer</b><span>The authority accepts or declines. No answer? Then call.</span></li>
       </ol>
       <p className="notice"><strong>Demo website:</strong> stock comes from the government&apos;s e-RaktKosh portal and can be out of date. In an emergency, contact your hospital first.</p>
       <form onSubmit={submit}>

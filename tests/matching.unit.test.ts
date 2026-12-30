@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BLOOD_GROUPS, donorGroups, redCellsCompatible } from "@/lib/compatibility";
 import { boundingBox, distanceKm } from "@/lib/geo";
 import { type Candidate, rankCandidates } from "@/lib/matching";
+import { callIsDue } from "@/lib/status";
 
 describe("blood compatibility", () => {
   // Written out by hand, so it checks the code rather than repeating it.
@@ -58,5 +59,13 @@ describe("distance", () => {
     const box = boundingBox(delhi, 100);
     expect(distanceKm(delhi, { ...delhi, latitude: box.maxLat })).toBeGreaterThanOrEqual(100);
     expect(distanceKm(delhi, { ...delhi, longitude: box.maxLng })).toBeGreaterThanOrEqual(100);
+  });
+});
+
+describe("calling as the fallback", () => {
+  it("is suggested only after the waiting time has passed", () => {
+    const sent = new Date("2026-12-30T10:00:00Z");
+    expect(callIsDue(sent, 5, new Date("2026-12-30T10:04:59Z"))).toBe(false);
+    expect(callIsDue(sent, 5, new Date("2026-12-30T10:05:00Z"))).toBe(true);
   });
 });

@@ -11,12 +11,13 @@ import { SafetyNotice } from "@/components/SafetyNotice";
 import { requireUser } from "@/lib/auth";
 import { cleanUp } from "@/lib/cleanup";
 import { COMPONENT_LABELS } from "@/lib/compatibility";
+import { config } from "@/lib/config";
 import { getDb } from "@/lib/db";
 import { formatIndia } from "@/lib/format";
 import { firstPhone } from "@/lib/phone";
 import { allow, clientIp } from "@/lib/rate-limit";
 import { effectiveStatus } from "@/lib/reservations";
-import { STATUS_LABELS } from "@/lib/status";
+import { callIsDue, STATUS_LABELS } from "@/lib/status";
 import { cancelSchema } from "@/lib/validation";
 
 export const metadata: Metadata = { title: "Your request", robots: { index: false, follow: false } };
@@ -28,7 +29,7 @@ const DETAIL = {
   CANCELLED: "The units are available to others again.",
   DECLINED: "Please call the blood bank, or search again.",
   RELEASED: "The units are no longer kept for you. Please call the blood bank, or search again.",
-  EXPIRED: "Nobody accepted it in time, so the units are available to others again. Search again if you still need blood.",
+  EXPIRED: "Nobody accepted it in time, so the units are available to others again. Please call the blood bank or your hospital, or search again.",
 };
 const STEP = { PENDING: 1, CONFIRMED: 2, COMPLETED: 3, CANCELLED: 1, DECLINED: 1, RELEASED: 1, EXPIRED: 1 };
 
@@ -41,7 +42,7 @@ export default async function ReservationPage({ params }: { params: Promise<{ co
   const r = await getDb().reservation.findUnique({
     where: { referenceCode: parsed.data.code },
     select: {
-      status: true, expiresAt: true, declineReason: true, units: true, referenceCode: true, request: { select: { urgency: true, userId: true } },
+      status: true, createdAt: true, expiresAt: true, declineReason: true, units: true, referenceCode: true, request: { select: { urgency: true, userId: true } },
       stock: { select: { bloodGroup: true, component: true, bloodBank: true } },
     },
   });
@@ -52,6 +53,10 @@ export default async function ReservationPage({ params }: { params: Promise<{ co
   const bank = r.stock.bloodBank;
   const tel = firstPhone(bank.phone);
   const active = status === "PENDING" || status === "CONFIRMED";
+  const callAfter = config.callAfterMinutes[r.request.urgency];
+  const callNow = status === "PENDING" && callIsDue(r.createdAt, callAfter);
+  // While a request is waiting, calling is the second choice. Once finished, there is nothing to call about.
+  const callFirst = callNow || status === "CONFIRMED" || status === "DECLINED" || status === "RELEASED" || status === "EXPIRED";
   return (
     <>
       {active && <AutoRefresh seconds={20} />}
@@ -69,6 +74,7 @@ export default async function ReservationPage({ params }: { params: Promise<{ co
         </ol>
         {status === "PENDING" && <p>An answer is due by <strong>{formatIndia(r.expiresAt)}</strong><br /><Countdown until={r.expiresAt.toISOString()} /></p>}
       </section>
+      {callNow && <p className="warn" role="status">Nobody has answered yet. Call the blood bank below, or your hospital. Your request stays open while you call.</p>}
       <SafetyNotice emergency={active && r.request.urgency === "EMERGENCY"} />
       <section className="card">
         <p><b className="group">{r.stock.bloodGroup}</b> {COMPONENT_LABELS[r.stock.component]}, {r.units} unit{r.units === 1 ? "" : "s"}</p>
@@ -76,7 +82,8 @@ export default async function ReservationPage({ params }: { params: Promise<{ co
         <p>{[bank.address, bank.city, bank.state, bank.pincode].filter(Boolean).join(", ")}</p>
         {bank.locationSource !== "DIRECTORY" && <p className="tag amber">Approximate location: may be much further away. Call for directions</p>}
         <p>Phone: {bank.phone}</p>
-        {tel && <a className="button call big" href={`tel:${tel}`}>Call blood bank now</a>}
+        {status === "PENDING" && !callNow && <p className="muted">If nobody answers within {callAfter} minutes, call the blood bank or your hospital.</p>}
+        {tel && <p><a className={`button wide ${callFirst ? "call big" : "outline"}`} href={`tel:${tel}`}>Call blood bank</a></p>}
         <BankLinks bank={{ ...bank, approximate: bank.locationSource !== "DIRECTORY" }}
           share={`Blood request ${r.referenceCode}: ${r.units} unit(s) of ${r.stock.bloodGroup} ${COMPONENT_LABELS[r.stock.component].toLowerCase()} at ${bank.name}, phone ${bank.phone}. Call to confirm.`} sharePage />
       </section>

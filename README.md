@@ -49,7 +49,7 @@ Open <http://localhost:3000>. No login is needed to search.
 Press `Ctrl+C` to stop. While changing the code, use `npm run dev` instead.
 
 ### 5. Create the authority login
-The authority answers requests for every blood bank. **Until it exists, results show "Call to reserve" instead of a request button.**
+The authority answers requests for every blood bank. **Until it exists, people cannot send requests, and results show only a phone number.**
 
 ```powershell
 npm run staff authority you@example.com
@@ -168,6 +168,8 @@ Change these in `.env`, then restart the website.
 | `MAX_STOCK_AGE_DAYS` | 3 | Hide stock not updated by the blood bank for this many days |
 | `LOCK_HOURS_EMERGENCY` | 2 | Hours an emergency request waits for an answer |
 | `LOCK_HOURS_NORMAL` | 24 | Hours a normal request waits for an answer |
+| `CALL_AFTER_MINUTES_EMERGENCY` | 5 | Minutes without an answer before an emergency request page says to call |
+| `CALL_AFTER_MINUTES_NORMAL` | 60 | The same for a normal request |
 | `MAX_UNITS_PER_REQUEST` | 10 | Most units in one request |
 | `MAX_ACTIVE_LOCKS_PER_PHONE` | 3 | Most active reservations per phone number |
 | `PATIENT_RETENTION_DAYS` | 30 | Days until patient details are erased after a reservation ends |
@@ -177,6 +179,7 @@ Change these in `.env`, then restart the website.
 ## How it works
 - **Live stock:** a search refreshes the states around it from e-RaktKosh if our copy is over 15 minutes old. It waits 8 seconds at most, then shows the last copy and says how old it is.
 - **Requesting units:** a request keeps the units from other people on this site while it waits. The authority, or that blood bank's staff, accepts or declines it with a reason. e-RaktKosh has no way to reserve, so the authority must call the blood bank first and tick that they agreed.
+- **Calling is the fallback:** people send a request first. If nobody answers in time, the request page tells them to call the blood bank or hospital. The phone number is always visible.
 - **Staff changes:** the newer of a staff change here and the blood bank's report to e-RaktKosh is used.
 - **Matching:** exact blood group first, then compatible groups. Red cell rules apply only to red cells and whole blood. Platelets, plasma and cryoprecipitate show the exact group only.
 - **Available units:** units on hand minus active reservations. Expired reservations stop counting at once, so no background job is needed.

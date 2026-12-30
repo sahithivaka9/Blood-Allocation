@@ -11,6 +11,11 @@ export const config = {
     EMERGENCY: positive("LOCK_HOURS_EMERGENCY", 2),
     NORMAL: positive("LOCK_HOURS_NORMAL", 24),
   },
+  /** After this long without an answer, the request page tells people to call the blood bank. */
+  callAfterMinutes: {
+    EMERGENCY: positive("CALL_AFTER_MINUTES_EMERGENCY", 5),
+    NORMAL: positive("CALL_AFTER_MINUTES_NORMAL", 60),
+  },
   maxUnits: Math.floor(positive("MAX_UNITS_PER_REQUEST", 10)),
   maxActiveLocksPerPhone: Math.floor(positive("MAX_ACTIVE_LOCKS_PER_PHONE", 3)),
   patientRetentionDays: positive("PATIENT_RETENTION_DAYS", 30),

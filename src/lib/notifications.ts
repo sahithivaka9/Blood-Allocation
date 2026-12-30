@@ -13,7 +13,7 @@ type Update = {
 /** Leaves out the patient's name and phone: email is not private enough for them. */
 export function updateMessage(u: Update, site: string): { subject: string; text: string } {
   const [title, detail] = {
-    PENDING: ["Request sent", `Waiting for approval until ${formatIndia(u.expiresAt)}. In an emergency, do not wait: call the blood bank and your hospital.`],
+    PENDING: ["Request sent", `Waiting for approval until ${formatIndia(u.expiresAt)}. If nobody answers, call the blood bank. In an emergency, contact your hospital now as well.`],
     CONFIRMED: ["Request accepted", "Your units are being kept for you. Call the blood bank before you travel."],
     COMPLETED: ["Request completed", "This request has been marked as completed."],
     CANCELLED: ["Request cancelled", "The units are back in stock. If you did not cancel, call the blood bank."],

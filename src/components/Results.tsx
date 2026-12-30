@@ -21,8 +21,8 @@ const distance = (b: BankResult) => (b.approximate ? `About ${Math.max(1, Math.r
 const kind = (b: BankResult) => b.category?.split(":")[0].trim() ?? "";
 const most = (b: BankResult) => Math.max(...b.options.map((o) => o.available));
 
-export function Results({ search, emergency, holdHours, userEmail, busy, error, onBack, onWiden, onRequest }: {
-  search: Search; emergency: boolean; holdHours: number; userEmail: string | null; busy: boolean; error: string;
+export function Results({ search, emergency, holdHours, callAfter, userEmail, busy, error, onBack, onWiden, onRequest }: {
+  search: Search; emergency: boolean; holdHours: number; callAfter: number; userEmail: string | null; busy: boolean; error: string;
   onBack: () => void; onWiden: () => void; onRequest: (option: StockOption) => Promise<void>;
 }) {
   const [sort, setSort] = useState<Sort>("near");
@@ -63,10 +63,12 @@ export function Results({ search, emergency, holdHours, userEmail, busy, error, 
             <span className="stock"><b className="group">{option.bloodGroup}</b><span><b>{option.available}</b> {option.available === 1 ? "unit" : "units"} reported</span></span>
             {bank.accepts
               ? <button type="button" className={isExact ? "primary" : "secondary"} onClick={() => setChosen({ bank, option })}>Request {plural(units)}</button>
-              : <span className="muted">Call to reserve</span>}
+              : <span className="muted">Online requests are not open yet</span>}
           </div>
         ))}
-        {tel ? <a className="button call" href={`tel:${tel}`}>Call {bank.phone}</a> : <p>Phone: {bank.phone}</p>}
+        {bank.accepts || !tel
+          ? <p className="muted">{bank.accepts && "Send a request first. If nobody answers, call "}{!bank.accepts && "Phone: "}{tel ? <a href={`tel:${tel}`}>{bank.phone}</a> : bank.phone}</p>
+          : <a className="button call" href={`tel:${tel}`}>Call {bank.phone}</a>}
         <BankLinks bank={bank} share={`${bank.name}, ${bank.city}. Phone ${bank.phone}. Call to confirm blood is available.`} />
       </li>
     );
@@ -142,9 +144,9 @@ export function Results({ search, emergency, holdHours, userEmail, busy, error, 
             <ol className="plain-steps">
               <li>We keep these units from other requests on this website for {holdHours} hours.</li>
               <li>The reviewing authority or the blood bank accepts or declines your request.</li>
-              <li>You see the answer on your request page.</li>
+              <li>You see the answer on your request page. If nobody answers within {callAfter} minutes, call the blood bank from that page.</li>
             </ol>
-            <p className="warn">{emergency && "This is an emergency: do not wait for an answer. Call the blood bank and your hospital now. "}The units are not promised until your request is accepted.</p>
+            <p className="warn">{emergency && "This is an emergency: contact your hospital now as well. "}The units are not promised until your request is accepted.</p>
             <p className="muted">The patient&apos;s name, phone number and hospital are shared only with the reviewing authority and this blood bank.</p>
             {userEmail && <p>We&apos;ll email updates to <strong>{userEmail}</strong>.</p>}
             <button type="button" className="primary wide" disabled={busy} onClick={() => onRequest(chosen.option).finally(() => setChosen(null))}>{busy ? "Sending…" : "Send request"}</button>

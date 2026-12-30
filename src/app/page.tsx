@@ -15,5 +15,5 @@ export default async function Home() {
     getDb().bloodBank.count({ where: { live: true } }),
     getDb().bloodBank.count({ where: { live: true, stockReportedAt: { gte: day } } }),
   ]);
-  return <BloodFinder userEmail={user?.email ?? null} maxUnits={config.maxUnits} lockHours={config.lockHours} stats={{ banks, today }} />;
+  return <BloodFinder userEmail={user?.email ?? null} maxUnits={config.maxUnits} lockHours={config.lockHours} callAfterMinutes={config.callAfterMinutes} stats={{ banks, today }} />;
 }
