@@ -47,7 +47,7 @@ describe("two people at once", () => {
       expect(won).toHaveLength(1);
       expect(lost[0].reason).toBeInstanceOf(ReservationError);
       expect(await available()).toBe(0);
-      await cancelByCode(db, won[0].value.referenceCode, now);
+      await cancelByCode(db, won[0].value.referenceCode, null, now);
     }
   });
   it("never oversells when 12 people want 2 of 5 units", async () => {
@@ -76,9 +76,9 @@ describe("lock expiry", () => {
   });
   it("returns units on cancel, once only", async () => {
     const lock = await book(5);
-    await cancelByCode(db, lock.referenceCode, now);
+    await cancelByCode(db, lock.referenceCode, null, now);
     expect(await available()).toBe(5);
-    await expect(cancelByCode(db, lock.referenceCode, now)).rejects.toThrow("cancelled");
+    await expect(cancelByCode(db, lock.referenceCode, null, now)).rejects.toThrow("cancelled");
   });
   it("keeps confirmed units held, and deducts them on completion", async () => {
     const lock = await book(3);

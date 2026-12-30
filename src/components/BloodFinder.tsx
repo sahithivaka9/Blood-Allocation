@@ -18,6 +18,7 @@ async function send<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
     .catch(() => { throw new Error("No connection. Check your internet, or call a blood bank directly."); });
   const data = await res.json().catch(() => ({ error: "Something went wrong. Please try again." }));
+  if (res.status === 401) window.location.assign("/login"); // The login has ended.
   if (!res.ok) throw new Error(data.error);
   return data;
 }
@@ -26,7 +27,7 @@ const plural = (n: number) => `${n} unit${n === 1 ? "" : "s"}`;
 
 type Search = { result: SearchResult; from: Place; bloodGroup: BloodGroup; component: ComponentType; units: number };
 
-export function BloodFinder({ userEmail, maxUnits, lockHours }: { userEmail: string | null; maxUnits: number; lockHours: { EMERGENCY: number; NORMAL: number } }) {
+export function BloodFinder({ userEmail, maxUnits, lockHours }: { userEmail: string; maxUnits: number; lockHours: { EMERGENCY: number; NORMAL: number } }) {
   const router = useRouter();
   const [urgency, setUrgency] = useState<"EMERGENCY" | "NORMAL">("EMERGENCY");
   const [patientName, setPatientName] = useState("");
@@ -226,7 +227,7 @@ export function BloodFinder({ userEmail, maxUnits, lockHours }: { userEmail: str
               <p><strong>{chosen.bank.name}</strong>, {chosen.bank.distanceKm.toFixed(1)} km away</p>
               {chosen.option.bloodGroup !== search.bloodGroup && <p className="tag amber">Different from the patient&apos;s group ({search.bloodGroup}). The blood bank must approve it.</p>}
               <p>Units are held for {lockHours[urgency]} hours. The patient&apos;s name and phone number are shared only with this blood bank.</p>
-              <p>{userEmail ? <>We&apos;ll email updates to <strong>{userEmail}</strong>.</> : "You can sign in after reserving to get email updates."}</p>
+              <p>We&apos;ll email updates to <strong>{userEmail}</strong>.</p>
               <p><strong>This is a demo with sample stock.</strong> You must still call the blood bank.</p>
               <button type="button" className="primary wide" disabled={busy} onClick={reserve}>{busy ? "Reserving…" : "Reserve now"}</button>
               <button type="button" className="secondary wide" disabled={busy} onClick={() => setChosen(null)}>Go back</button>

@@ -1,16 +1,15 @@
 "use server";
-import { compare, hashSync } from "bcryptjs";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { endSession, requireStaff, startSession } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { notify } from "@/lib/notifications";
+import { passwordMatches } from "@/lib/accounts";
 import { allow, clientIp } from "@/lib/rate-limit";
 import { ReservationError, setStock, staffAction } from "@/lib/reservations";
 import { loginSchema, staffActionSchema, stockSchema } from "@/lib/validation";
 
 export type FormState = { error?: string; ok?: string };
-let dummyHash: string | undefined;
 
 export async function login(_: FormState, form: FormData): Promise<FormState> {
   const parsed = loginSchema.safeParse(Object.fromEntries(form));
@@ -20,8 +19,7 @@ export async function login(_: FormState, form: FormData): Promise<FormState> {
     return { error: "Too many attempts. Try again in 15 minutes." };
   }
   const staff = await getDb().staffUser.findUnique({ where: { email } });
-  // Same work for unknown emails, so timing does not reveal who has an account.
-  const matches = await compare(password, staff?.passwordHash ?? (dummyHash ??= hashSync("unused", 12)));
+  const matches = await passwordMatches(password, staff?.passwordHash);
   if (!staff || !matches) return { error: "Wrong email or password." };
   await startSession("staff", staff.id);
   redirect("/staff");

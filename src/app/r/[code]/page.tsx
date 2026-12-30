@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { after } from "next/server";
 import { BankLinks } from "@/components/BankLinks";
@@ -7,7 +6,7 @@ import { CancelButton } from "@/components/CancelButton";
 import { Countdown } from "@/components/Countdown";
 import { FollowButton } from "@/components/AccountForms";
 import { SafetyNotice } from "@/components/SafetyNotice";
-import { currentUser } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
 import { cleanUp } from "@/lib/cleanup";
 import { COMPONENT_LABELS } from "@/lib/compatibility";
 import { getDb } from "@/lib/db";
@@ -34,6 +33,7 @@ const STEP = { PENDING: 0, CONFIRMED: 1, COMPLETED: 2, CANCELLED: 0, RELEASED: 0
 export default async function ReservationPage({ params }: { params: Promise<{ code: string }> }) {
   const parsed = cancelSchema.safeParse(await params);
   if (!parsed.success) notFound();
+  const user = await requireUser(`/r/${parsed.data.code}`);
   if (!(await allow(`view:${await clientIp()}`, 60, 60_000))) return <p className="error">Too many requests. Wait a minute and try again.</p>;
   // Patient name and phone are deliberately not loaded.
   const r = await getDb().reservation.findUnique({
@@ -45,7 +45,7 @@ export default async function ReservationPage({ params }: { params: Promise<{ co
   });
   if (!r) notFound();
   after(cleanUp);
-  const user = await currentUser();
+  const canCancel = r.request.userId === null || r.request.userId === user.id;
   const status = effectiveStatus(r);
   const bank = r.stock.bloodBank;
   const tel = firstPhone(bank.phone);
@@ -76,11 +76,10 @@ export default async function ReservationPage({ params }: { params: Promise<{ co
           share={`Blood reservation ${r.referenceCode}: ${r.units} unit(s) of ${r.stock.bloodGroup} ${COMPONENT_LABELS[r.stock.component].toLowerCase()} at ${bank.name}, phone ${bank.phone}. Call to confirm.`} sharePage />
       </section>
       {active && (r.request.userId === null
-        ? user ? <FollowButton code={r.referenceCode} email={user.email} />
-          : <p className="info"><Link href={`/account/sign-in?next=/r/${r.referenceCode}`}>Sign in</Link> to get email updates about this reservation.</p>
-        : r.request.userId === user?.id && <p className="info">We email updates to <strong>{user.email}</strong>.</p>)}
-      {active && <CancelButton code={r.referenceCode} />}
-      <p className="muted">Save this page or write down the code. Anyone with the code can cancel this reservation.</p>
+        ? <FollowButton code={r.referenceCode} email={user.email} />
+        : r.request.userId === user.id && <p className="info">We email updates to <strong>{user.email}</strong>.</p>)}
+      {active && canCancel && <CancelButton code={r.referenceCode} />}
+      <p className="muted">Save the code. Logged-in people with the code can see this page, but {r.request.userId === null ? "anyone with it can also cancel" : "only the person who reserved can cancel"}.</p>
     </>
   );
 }

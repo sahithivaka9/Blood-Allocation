@@ -7,7 +7,7 @@ import type { Db } from "./db";
 
 export type ReserveInput = {
   patientName: string; contactPhone: string; bloodGroup: BloodGroup; component: ComponentType;
-  units: number; urgency: Urgency; locationLabel: string; stockId: number; userId?: number | null;
+  units: number; urgency: Urgency; locationLabel: string; stockId: number; userId?: number;
 };
 type Tx = Prisma.TransactionClient;
 
@@ -107,8 +107,9 @@ async function transition(
   }, { maxWait: 10_000, timeout: 15_000 });
 }
 
-export const cancelByCode = (db: Db, referenceCode: string, now = new Date()) =>
-  transition(db, { referenceCode }, "cancel", now);
+/** Only the person who reserved can cancel. If no account owns it any more, the code is enough. */
+export const cancelByCode = (db: Db, referenceCode: string, userId: number | null, now = new Date()) =>
+  transition(db, { referenceCode, request: { OR: [{ userId: null }, ...(userId ? [{ userId }] : [])] } }, "cancel", now);
 
 /** The blood bank is part of the lookup, so staff can never touch another bank's requests. */
 export const staffAction = (

@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { logIn, setPassword } from "@/lib/accounts";
 import { expireOverdue } from "@/lib/cleanup";
 import { createDb } from "@/lib/db";
 import { createLoginCode, redeemLoginCode } from "@/lib/login-codes";
@@ -12,13 +13,14 @@ const email = "person@example.com";
 const now = new Date();
 const minutes = (n: number) => new Date(now.getTime() + n * 60_000);
 
+const wrong = (code: string) => (code === "000000" ? "000001" : "000000");
+
 beforeEach(async () => {
   await db.$executeRaw`TRUNCATE "BloodBank", "Stock", "Request", "Reservation", "StaffUser", "StockChange", "User", "LoginCode" RESTART IDENTITY CASCADE`;
 });
 afterAll(() => db.$disconnect());
 
 describe("sign-in codes", () => {
-  const wrong = (code: string) => (code === "000000" ? "000001" : "000000");
   it("work once, even when used twice at the same moment", async () => {
     const code = await createLoginCode(db, email, now);
     const results = await Promise.all([redeemLoginCode(db, email, code, now), redeemLoginCode(db, email, code, now)]);
@@ -45,6 +47,32 @@ describe("sign-in codes", () => {
   });
 });
 
+describe("passwords", () => {
+  const password = "correct horse";
+  it("can be set only with the emailed code, and then log in", async () => {
+    const code = await createLoginCode(db, email, now);
+    expect(await setPassword(db, email, wrong(code), password, now)).toBeNull();
+    expect(await logIn(db, email, password)).toBeNull();
+    const id = await setPassword(db, email, code, password, now);
+    expect(id).toBeTruthy();
+    expect(await logIn(db, email, password)).toBe(id);
+    expect(await logIn(db, email, "wrong password")).toBeNull();
+    expect(await logIn(db, "nobody@example.com", password)).toBeNull();
+  });
+  it("stop working once reset, and are stored only as a hash", async () => {
+    const id = await setPassword(db, email, await createLoginCode(db, email, now), password, now);
+    expect(await setPassword(db, email, await createLoginCode(db, email, now), "new password", minutes(1))).toBe(id);
+    expect(await logIn(db, email, password)).toBeNull();
+    const user = await db.user.findUniqueOrThrow({ where: { email } });
+    expect(user.passwordChangedAt).toEqual(minutes(1));
+    expect(user.passwordHash).not.toContain("new password");
+  });
+  it("are separate for staff and the public", async () => {
+    await setPassword(db, email, await createLoginCode(db, email, now), password, now);
+    expect(await db.staffUser.findUnique({ where: { email } })).toBeNull();
+  });
+});
+
 describe("email updates", () => {
   type Mail = { to: string; subject: string; text: string };
   async function setup(signedIn: boolean) {
@@ -54,8 +82,8 @@ describe("email updates", () => {
     });
     const user = signedIn ? await db.user.create({ data: { email } }) : null;
     const staff = await db.staffUser.create({ data: { email: "s@example.com", passwordHash: "", bloodBankId: bank.id } });
-    const book = () => reserveUnits(db, { patientName: "Secret Name", contactPhone: "9000000009", bloodGroup: "O+", component: "RED_CELLS", units: 1,
-      urgency: "EMERGENCY", locationLabel: "Pune", stockId: bank.stock[0].id, userId: user?.id }, now);
+    const book = async () => ({ userId: user?.id ?? null, ...(await reserveUnits(db, { patientName: "Secret Name", contactPhone: "9000000009", bloodGroup: "O+", component: "RED_CELLS", units: 1,
+      urgency: "EMERGENCY", locationLabel: "Pune", stockId: bank.stock[0].id, userId: user?.id }, now)) });
     const mails: Mail[] = [];
     const send = async (to: string, subject: string, text: string) => { mails.push({ to, subject, text }); };
     return { staff, book, mails, send };
@@ -66,13 +94,21 @@ describe("email updates", () => {
     await notify(db, first.id, send);
     await notify(db, await staffAction(db, staff, first.id, "confirm", now), send);
     await notify(db, await staffAction(db, staff, first.id, "complete", now), send);
-    await notify(db, await cancelByCode(db, (await book()).referenceCode, now), send);
+    await notify(db, await cancelByCode(db, (await book()).referenceCode, first.userId, now), send);
     expect(mails.map((m) => m.subject.split(" (")[0])).toEqual(["Units reserved", "Confirmed by the blood bank", "Request completed", "Reservation cancelled"]);
     for (const m of mails) {
       expect(m.to).toBe(email);
       expect(m.subject + m.text).not.toMatch(/Secret Name|9000000009/);
     }
     expect(mails[0].text).toContain(`/r/${first.referenceCode}`);
+  });
+  it("are private to the owner: another person cannot cancel", async () => {
+    const { book } = await setup(true);
+    const mine = await book();
+    const other = await db.user.create({ data: { email: "other@example.com" } });
+    await expect(cancelByCode(db, mine.referenceCode, other.id, now)).rejects.toThrow("not found");
+    await expect(cancelByCode(db, mine.referenceCode, null, now)).rejects.toThrow("not found");
+    await expect(cancelByCode(db, mine.referenceCode, mine.userId, now)).resolves.toBe(mine.id);
   });
   it("go out once for an expired request", async () => {
     const { book, mails, send } = await setup(true);

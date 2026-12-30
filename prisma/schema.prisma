@@ -74,15 +74,18 @@ model Stock {
   @@index([component, bloodGroup])
 }
 
-/// People who reserve blood. They sign in with a code sent by email, so there are no passwords.
+/// People who reserve blood. The email is proven with a code before a password can be set.
 model User {
-  id        Int       @id @default(autoincrement())
-  email     String    @unique
-  createdAt DateTime  @default(now()) @db.Timestamptz(3)
-  requests  Request[]
+  id                Int       @id @default(autoincrement())
+  email             String    @unique
+  passwordHash      String?
+  /// Logins made before this moment stop working.
+  passwordChangedAt DateTime? @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  requests          Request[]
 }
 
-/// The latest unused sign-in code for an email. Only a keyed hash is stored.
+/// The latest unused email code for an email. Only a keyed hash is stored.
 model LoginCode {
   email     String   @id
   codeHash  String

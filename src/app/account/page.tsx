@@ -5,7 +5,7 @@ import { COMPONENT_LABELS } from "@/lib/compatibility";
 import { getDb } from "@/lib/db";
 import { formatIndia } from "@/lib/format";
 import { effectiveStatus } from "@/lib/reservations";
-import { deleteAccount, signOut } from "./actions";
+import { deleteAccount, logOut } from "./actions";
 
 export const metadata: Metadata = { title: "My requests", robots: { index: false } };
 
@@ -19,8 +19,8 @@ export default async function AccountPage() {
   });
   return (
     <>
-      <div className="card-top"><h1>My requests</h1><form action={signOut}><button className="link">Sign out</button></form></div>
-      <p className="muted">Signed in as {user.email}. Updates are sent to this address.</p>
+      <div className="card-top"><h1>My requests</h1><form action={logOut}><button className="link">Log out</button></form></div>
+      <p className="muted">Logged in as {user.email}. Updates are sent to this address.</p>
       {!reservations.length && <div className="panel"><p>You have no requests yet.</p><Link className="button" href="/">Find blood</Link></div>}
       <ul className="cards">
         {reservations.map((r) => {

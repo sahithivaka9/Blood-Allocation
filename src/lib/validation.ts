@@ -47,6 +47,12 @@ export const cancelSchema = z.object({ code: z.string().regex(/^[2-9A-Z]{5}-[2-9
 export const emailSchema = z.object({ email: z.string().trim().max(200).pipe(z.email()).transform((e) => e.toLowerCase()) });
 export const codeSchema = emailSchema.extend({ code: z.string().transform((c) => c.replace(/\s/g, "")).pipe(z.string().regex(/^\d{6}$/)) });
 
+/** bcrypt ignores everything after 72 bytes, so longer passwords are refused. */
+export const newPasswordSchema = codeSchema.extend({
+  password: z.string().min(8, "Use at least 8 characters for the password")
+    .refine((p) => Buffer.byteLength(p) <= 72, "That password is too long"),
+});
+
 export const loginSchema = z.object({ email: z.email().max(200).toLowerCase(), password: z.string().min(1).max(72) });
 export const staffActionSchema = z.object({
   id: z.coerce.number().pipe(id), action: z.enum(["confirm", "complete", "release"]),

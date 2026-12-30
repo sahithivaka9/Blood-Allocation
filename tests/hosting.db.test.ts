@@ -51,7 +51,7 @@ describe("staff history", () => {
   it("lists finished requests for their own bank only", async () => {
     const r = await book("9000000003");
     await book("9000000004");
-    await cancelByCode(db, r.referenceCode, now);
+    await cancelByCode(db, r.referenceCode, null, now);
     expect((await pastRequests(db, bank.id, now)).map((p) => p.id)).toEqual([r.id]);
     expect(await pastRequests(db, bank.id + 1, now)).toEqual([]);
   });

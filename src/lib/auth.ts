@@ -21,11 +21,12 @@ export function createToken(kind: Kind, id: number, now = Date.now()): string {
   return `${payload}.${sign(`${kind}:${payload}`)}`;
 }
 
-export function readToken(kind: Kind, token: string | undefined, now = Date.now()): number | null {
+export function readToken(kind: Kind, token: string | undefined, now = Date.now()): { id: number; issuedAt: number } | null {
   const match = /^(\d{1,9})\.(\d{1,15})\.([\w-]{43})$/.exec(token ?? "");
   if (!match) return null;
   const expected = Buffer.from(sign(`${kind}:${match[1]}.${match[2]}`));
-  return timingSafeEqual(expected, Buffer.from(match[3])) && Number(match[2]) > now ? Number(match[1]) : null;
+  return timingSafeEqual(expected, Buffer.from(match[3])) && Number(match[2]) > now
+    ? { id: Number(match[1]), issuedAt: Number(match[2]) - SESSIONS[kind].seconds * 1000 } : null;
 }
 
 export async function startSession(kind: Kind, id: number) {
@@ -38,21 +39,26 @@ export async function endSession(kind: Kind) {
   (await cookies()).delete(SESSIONS[kind].cookie);
 }
 
-/** The signed-in person, or null. Signing in is optional for the public. */
+/** The logged-in member of the public, or null. */
 export async function currentUser() {
-  const id = readToken("user", (await cookies()).get(SESSIONS.user.cookie)?.value);
-  return id ? getDb().user.findUnique({ where: { id }, select: { id: true, email: true } }) : null;
+  const session = readToken("user", (await cookies()).get(SESSIONS.user.cookie)?.value);
+  if (!session) return null;
+  const user = await getDb().user.findUnique({ where: { id: session.id }, select: { id: true, email: true, passwordChangedAt: true } });
+  // A new password logs out every older session.
+  if (!user?.passwordChangedAt || session.issuedAt < user.passwordChangedAt.getTime()) return null;
+  return { id: user.id, email: user.email };
 }
 
-export async function requireUser() {
-  return (await currentUser()) ?? redirect("/account/sign-in");
+/** Every public page except the login pages calls this. */
+export async function requireUser(next = "") {
+  return (await currentUser()) ?? redirect(next ? `/login?next=${encodeURIComponent(next)}` : "/login");
 }
 
 /** Every staff page and action calls this. The blood bank always comes from here, never from the browser. */
 export async function requireStaff() {
-  const id = readToken("staff", (await cookies()).get(SESSIONS.staff.cookie)?.value);
-  const staff = id && (await getDb().staffUser.findUnique({
-    where: { id }, select: { id: true, email: true, bloodBankId: true, bloodBank: { select: { name: true, city: true } } },
+  const session = readToken("staff", (await cookies()).get(SESSIONS.staff.cookie)?.value);
+  const staff = session && (await getDb().staffUser.findUnique({
+    where: { id: session.id }, select: { id: true, email: true, bloodBankId: true, bloodBank: { select: { name: true, city: true } } },
   }));
   if (!staff) redirect("/staff/login");
   return staff;
